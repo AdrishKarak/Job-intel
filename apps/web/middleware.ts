@@ -1,8 +1,9 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
+import { NextResponse } from "next/server";
 
-const isPublicRoute = createRouteMatcher([
-  "/sign-in(.*)",
-  "/sign-up(.*)",
+const isAuthRoute = createRouteMatcher(["/sign-in(.*)", "/sign-up(.*)"]);
+
+const isPublicApiRoute = createRouteMatcher([
   "/api/webhooks(.*)",
   "/api/inngest(.*)",
   "/api/trpc(.*)",
@@ -10,17 +11,25 @@ const isPublicRoute = createRouteMatcher([
 
 export default clerkMiddleware(async (auth, request) => {
   const { pathname } = request.nextUrl;
-  if (
-    pathname.startsWith("/_next") ||
-    pathname.startsWith("/api") ||
-    isPublicRoute(request)
-  ) {
+
+  if (pathname.startsWith("/_next") || pathname.startsWith("/api") || isPublicApiRoute(request)) {
     return;
   }
 
-  const { userId, redirectToSignIn } = await auth();
+  const { userId } = await auth();
+
+  // Signed-in users visiting auth pages are always routed straight to Home ("/")
+  if (isAuthRoute(request)) {
+    if (userId) {
+      return NextResponse.redirect(new URL("/", request.url));
+    }
+    return;
+  }
+
+  // Unauthenticated users visiting Home ("/") or any app route go to Login ("/sign-in")
   if (!userId) {
-    return redirectToSignIn({ returnBackUrl: request.url });
+    const signInUrl = new URL("/sign-in", request.url);
+    return NextResponse.redirect(signInUrl);
   }
 });
 

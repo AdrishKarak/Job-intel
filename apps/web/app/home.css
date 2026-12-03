@@ -1,0 +1,220 @@
+@import url("https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap");
+
+.acid-page {
+  background-color: #f8f4e8;
+  color: #09090b;
+  font-family: "Space Grotesk", var(--font-inter), sans-serif;
+  --acid-paper: #f8f4e8;
+  --acid-ink: #09090b;
+  --acid-lime: #d2e823;
+  --ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.font-dela {
+  font-family: "Dela Gothic One", var(--font-archivo-black), sans-serif;
+  text-transform: uppercase;
+  letter-spacing: -0.04em;
+}
+
+.font-space {
+  font-family: "Space Grotesk", var(--font-inter), sans-serif;
+}
+
+.font-space-mono {
+  font-family: "Space Mono", var(--font-ibm-plex-mono), monospace;
+}
+
+/* Hard Brutalist Shadows (0 blur, solid #09090B) */
+.hard-shadow-sm {
+  border: 2px solid #09090b;
+  box-shadow: 2px 2px 0px 0px #09090b;
+}
+
+.hard-shadow {
+  border: 2px solid #09090b;
+  box-shadow: 4px 4px 0px 0px #09090b;
+}
+
+.hard-shadow-lg {
+  border: 2px solid #09090b;
+  box-shadow: 8px 8px 0px 0px #09090b;
+}
+
+/* Hard-Shadow Button Spec */
+.btn-acid {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background-color: #09090b;
+  color: #d2e823;
+  padding: 16px 32px;
+  border-radius: 12px;
+  border: 2px solid #09090b;
+  box-shadow: 4px 4px 0px 0px #09090b;
+  font-family: "Dela Gothic One", sans-serif;
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+  transition: transform 150ms var(--ease-out-quint), box-shadow 150ms var(--ease-out-quint), background-color 150ms ease, color 150ms ease;
+}
+
+.btn-acid:hover {
+  transform: translate(2px, 2px);
+  box-shadow: 0px 0px 0px 0px #09090b;
+}
+
+.btn-acid:active {
+  transform: translateY(4px);
+}
+
+.btn-acid-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background-color: #f8f4e8;
+  color: #09090b;
+  padding: 20px;
+  border-radius: 12px;
+  border: 2px solid #09090b;
+  box-shadow: 8px 8px 0px 0px #09090b;
+  font-family: "Space Grotesk", sans-serif;
+  font-weight: 700;
+  transition: transform 150ms var(--ease-out-quint), box-shadow 150ms var(--ease-out-quint), background-color 150ms ease;
+}
+
+.btn-acid-secondary:hover {
+  background-color: #d2e823;
+  transform: translate(2px, 2px);
+  box-shadow: 0px 0px 0px 0px #09090b;
+}
+
+.btn-acid-secondary:active {
+  transform: translateY(4px);
+}
+
+/* Nav Hard-sm button */
+.btn-nav-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background-color: #f8f4e8;
+  color: #09090b;
+  border: 2px solid #09090b;
+  border-radius: 10px;
+  box-shadow: 2px 2px 0px 0px #09090b;
+  font-weight: 700;
+  transition: transform 150ms var(--ease-out-quint), box-shadow 150ms var(--ease-out-quint), background-color 150ms ease;
+}
+
+.btn-nav-sm:hover {
+  background-color: #d2e823;
+  transform: translate(2px, 2px);
+  box-shadow: 0px 0px 0px 0px #09090b;
+}
+
+.btn-nav-sm:active {
+  transform: translateY(2px);
+}
+
+/* Glitch Text Keyframes (0.3s infinite on hover) */
+@keyframes acid-glitch {
+  0% {
+    transform: translate(0, 0);
+  }
+  20% {
+    transform: translate(-2px, 2px);
+  }
+  40% {
+    transform: translate(-2px, -2px);
+  }
+  60% {
+    transform: translate(2px, 2px);
+  }
+  80% {
+    transform: translate(2px, -2px);
+  }
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+.glitch-hover {
+  display: inline-block;
+}
+
+.glitch-hover:hover {
+  animation: acid-glitch 0.3s steps(1, end) infinite;
+}
+
+/* Continuous Marquee (linear 20s loop) */
+@keyframes acid-marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-acid-marquee {
+  display: flex;
+  width: max-content;
+  animation: acid-marquee 20s linear infinite;
+}
+
+.animate-acid-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* Floating accent animation (y-axis ±10px) */
+@keyframes acid-float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+.animate-acid-float {
+  animation: acid-float 4s ease-in-out infinite;
+}
+
+/* Radial Dot Pattern (1px dots every 20px) */
+.dot-pattern {
+  background-image: radial-gradient(#09090b 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Bento Card Hover: translate 4px diagonally & remove shadow */
+.bento-acid-card {
+  border: 2px solid #09090b;
+  box-shadow: 8px 8px 0px 0px #09090b;
+  transition: transform 180ms var(--ease-out-quint), box-shadow 180ms var(--ease-out-quint);
+}
+
+.bento-acid-card:hover {
+  transform: translate(4px, 4px);
+  box-shadow: 0px 0px 0px 0px #09090b;
+}
+
+/* Hidden Scrollbar for Horizontal Drops */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glitch-hover:hover,
+  .animate-acid-marquee,
+  .animate-acid-float {
+    animation: none !important;
+  }
+}

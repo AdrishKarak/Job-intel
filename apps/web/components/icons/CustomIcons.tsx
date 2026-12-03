@@ -304,8 +304,8 @@ export function CustomGlobeIcon({
 }
 
 /**
- * Custom AI Sparkle / Intelligence Star Icon
- * 8-point geometric faceted star with high-impact neobrutalist stroke
+ * Custom Neo-Brutalist Trajectory / Signal Icon
+ * Bold 2.5px-stroke target ring with upward trajectory arrow matching AcidLogo
  */
 export function CustomSparkleIcon({
   size = 18,
@@ -320,20 +320,99 @@ export function CustomSparkleIcon({
       viewBox="0 0 24 24"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className={`${animated ? "animate-[pulse_2s_ease-in-out_infinite]" : ""} ${className}`}
+      className={`shrink-0 ${animated ? "animate-[pulse_2s_ease-in-out_infinite]" : ""} ${className}`}
+      {...props}
+    >
+      <circle
+        cx="12"
+        cy="12"
+        r="8.5"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeDasharray="3.5 2.5"
+      />
+      <path
+        d="M7.5 15.5L12 11L14.5 13.5L18 9M18 9H14.5M18 9V12.5"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="7.5" cy="15.5" r="1.75" fill="currentColor" />
+    </svg>
+  );
+}
+
+/**
+ * Custom Neo-Brutalist Target Reticle Icon
+ * Sharp 2.5px-stroke precision crosshair with center lock node
+ */
+export function CustomTargetIcon({
+  size = 18,
+  className = "",
+  ...props
+}: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={`shrink-0 ${className}`}
+      {...props}
+    >
+      <rect
+        x="3.5"
+        y="3.5"
+        width="17"
+        height="17"
+        rx="4"
+        stroke="currentColor"
+        strokeWidth="2.4"
+      />
+      <line x1="12" y1="1.5" x2="12" y2="6.5" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" />
+      <line x1="12" y1="17.5" x2="12" y2="22.5" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" />
+      <line x1="1.5" y1="12" x2="6.5" y2="12" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" />
+      <line x1="17.5" y1="12" x2="22.5" y2="12" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" />
+      <circle cx="12" cy="12" r="2.75" fill="currentColor" />
+    </svg>
+  );
+}
+
+/**
+ * Custom Neo-Brutalist Score Gauge Icon
+ * Bold 2.5px-stroke telemetry meter with needle
+ */
+export function CustomGaugeIcon({
+  size = 18,
+  className = "",
+  ...props
+}: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={`shrink-0 ${className}`}
       {...props}
     >
       <path
-        d="M12 2 L14.5 9.5 L22 12 L14.5 14.5 L12 22 L9.5 14.5 L2 12 L9.5 9.5 Z"
-        fill="currentColor"
-        fillOpacity="0.2"
+        d="M4.5 17.5A9 9 0 1 1 19.5 17.5"
         stroke="currentColor"
-        strokeWidth="2"
-        strokeLinejoin="round"
+        strokeWidth="2.5"
+        strokeLinecap="square"
       />
-      <circle cx="12" cy="12" r="2" fill="currentColor" />
-      <circle cx="19" cy="5" r="1.25" fill="currentColor" />
-      <circle cx="5" cy="19" r="1" fill="currentColor" />
+      <line x1="3" y1="17.5" x2="21" y2="17.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="square" />
+      <path
+        d="M12 14L16.5 8.5"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+      <circle cx="12" cy="14" r="2" fill="currentColor" />
     </svg>
   );
 }

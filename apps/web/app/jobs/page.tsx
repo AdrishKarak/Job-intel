@@ -12,7 +12,7 @@ import {
   Search,
   Filter,
   RefreshCw,
-  Sparkles,
+  Info,
   ChevronRight,
   ChevronLeft,
   ChevronsLeft,
@@ -197,18 +197,17 @@ export default function JobsPage() {
     <AppShell>
       <div className="space-y-8">
         {/* Header */}
-        <div className="border-b-4 border-ink pb-6 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div className="border-b-2 border-[#09090B] pb-6 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="p-1.5 bg-mint border-2 border-ink shadow-neo-sm font-black">
-                <Briefcase className="w-4 h-4 text-ink" />
-              </span>
-              <h1 className="font-display text-3xl sm:text-4xl md:text-5xl tracking-tight text-ink uppercase">
-                Jobs CRM
-              </h1>
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#D2E823] border-2 border-[#09090B] shadow-[2px_2px_0px_0px_#09090B] font-mono text-[11px] font-bold uppercase mb-3">
+              <Briefcase className="w-3.5 h-3.5 text-[#09090B]" />
+              <span>Live Pipeline</span>
             </div>
-            <p className="mt-2 text-xs sm:text-sm text-ink/80 font-medium max-w-2xl">
-              Real-time pipeline tracking, deterministic candidate matching, and application milestones across India tech hubs & global employers.
+            <h1 className="font-display text-3xl sm:text-4xl md:text-5xl tracking-tight text-[#09090B] uppercase leading-[0.95]">
+              Jobs CRM
+            </h1>
+            <p className="mt-2 text-xs sm:text-sm text-[#09090B]/75 font-medium max-w-2xl">
+              Real-time pipeline tracking, deterministic candidate matching, and application milestones across India tech hubs &amp; global employers.
             </p>
           </div>
 
@@ -217,7 +216,7 @@ export default function JobsPage() {
             <button
               onClick={() => exportExcelMutation.mutate()}
               disabled={exportExcelMutation.isPending}
-              className="flex items-center gap-1.5 px-3 py-2 bg-paper border-2 border-ink shadow-neo-sm font-bold text-xs neo-shadow-press"
+              className="flex items-center gap-1.5 px-3.5 py-2.5 bg-[#F8F4E8] hover:bg-[#D2E823] border-2 border-[#09090B] rounded-[12px] shadow-[2px_2px_0px_0px_#09090B] font-bold text-xs neo-shadow-press"
               title="Download verified job postings as Excel spreadsheet"
             >
               <CustomExcelIcon size={15} />
@@ -227,7 +226,7 @@ export default function JobsPage() {
             <button
               onClick={() => pruneMutation.mutate()}
               disabled={pruneMutation.isPending}
-              className="flex items-center gap-1.5 px-3 py-2 bg-blush/30 border-2 border-ink shadow-neo-sm font-bold text-xs neo-shadow-press text-ink"
+              className="flex items-center gap-1.5 px-3.5 py-2.5 bg-[#FFA8A0]/40 hover:bg-[#FFA8A0] border-2 border-[#09090B] rounded-[12px] shadow-[2px_2px_0px_0px_#09090B] font-bold text-xs neo-shadow-press text-[#09090B]"
               title="Remove non-matching / irrelevant discovered jobs from database"
             >
               <Trash2 className={`w-3.5 h-3.5 ${pruneMutation.isPending ? "animate-spin" : ""}`} />
@@ -237,7 +236,7 @@ export default function JobsPage() {
             <button
               onClick={() => scoreAllMutation.mutate({})}
               disabled={scoreAllMutation.isPending}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-mint border-2 border-ink shadow-neo-sm font-bold text-xs neo-shadow-press"
+              className="flex items-center gap-1.5 px-4 py-2.5 bg-[#D2E823] border-2 border-[#09090B] rounded-[12px] shadow-[2px_2px_0px_0px_#09090B] font-bold text-xs neo-shadow-press"
               title="Calculate deterministic candidate match scores for all discovered positions"
             >
               <CustomSparkleIcon size={15} animated={scoreAllMutation.isPending} />
@@ -247,7 +246,7 @@ export default function JobsPage() {
             <button
               onClick={() => cleanupMutation.mutate()}
               disabled={cleanupMutation.isPending}
-              className="hidden sm:inline-flex px-3 py-2 bg-paper border-2 border-ink shadow-neo-sm font-bold text-xs neo-shadow-press"
+              className="inline-flex px-3.5 py-2.5 bg-[#F8F4E8] hover:bg-[#D2E823] border-2 border-[#09090B] rounded-[12px] shadow-[2px_2px_0px_0px_#09090B] font-bold text-xs neo-shadow-press"
               title="Clean up postings expired beyond 40 days retention"
             >
               <span>Cleanup (40d)</span>
@@ -256,13 +255,13 @@ export default function JobsPage() {
             <button
               onClick={() => syncMutation.mutate()}
               disabled={syncMutation.isPending}
-              className="flex items-center gap-2 px-4 py-2 bg-ink text-paper border-2 border-ink shadow-neo font-bold text-xs neo-shadow-press"
+              className="flex items-center gap-2 px-5 py-2.5 bg-[#09090B] text-[#D2E823] border-2 border-[#09090B] rounded-[12px] shadow-[4px_4px_0px_0px_#09090B] font-display text-xs uppercase neo-shadow-press"
               title="Poll Greenhouse, Lever, Ashby, Workday, and Indian tech career portals"
             >
               <CustomRadarIcon
                 size={16}
                 animated={syncMutation.isPending}
-                className={syncMutation.isPending ? "text-mint" : "text-paper"}
+                className="text-[#D2E823]"
               />
               <span>{syncMutation.isPending ? "Polling ATS..." : "Sync Discovery"}</span>
             </button>
@@ -272,7 +271,7 @@ export default function JobsPage() {
         {/* Notification Banner */}
         {notification && (
           <div
-            className={`p-4 border-2 border-ink shadow-neo flex items-center justify-between transition-all ${notification.type === "success"
+            className={`p-3.5 sm:p-4 border-2 border-ink rounded-[12px] shadow-neo flex items-start sm:items-center justify-between gap-3 transition-all ${notification.type === "success"
                 ? "bg-mint text-ink"
                 : notification.type === "warning"
                   ? "bg-amber-100 text-ink"
@@ -285,7 +284,7 @@ export default function JobsPage() {
               ) : notification.type === "warning" ? (
                 <AlertCircle className="w-4 h-4 shrink-0 text-ink" />
               ) : (
-                <Sparkles className="w-4 h-4 shrink-0 text-ink" />
+                <Info className="w-4 h-4 shrink-0 text-ink" />
               )}
               <span>{notification.message}</span>
             </div>
@@ -300,15 +299,15 @@ export default function JobsPage() {
         )}
 
         {/* Filter Bar */}
-        <div className="neo-card p-4 bg-paper flex flex-wrap items-center gap-3">
-          <div className="flex-1 min-w-[240px] relative">
+        <div className="neo-card p-3.5 sm:p-4 bg-paper flex flex-wrap items-center gap-3">
+          <div className="w-full md:flex-1 md:min-w-[240px] relative">
             <Search className="w-4 h-4 absolute left-3 top-3 text-ink/60" />
             <input
               type="text"
               value={searchInput}
               onChange={(e) => handleSearchChange(e.target.value)}
               placeholder="Search by role, company, or city (e.g. Stripe, Bengaluru, Software)..."
-              className="w-full pl-9 pr-8 py-2 border-2 border-ink bg-paper text-xs font-mono focus:outline-none"
+              className="w-full pl-9 pr-8 py-2.5 border-2 border-[#09090B] rounded-[12px] bg-[#F8F4E8] text-xs font-mono focus:outline-none focus:shadow-[2px_2px_0px_0px_#09090B]"
             />
             {searchInput && (
               <button
@@ -321,21 +320,21 @@ export default function JobsPage() {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 border-2 border-ink p-1 bg-neutral-100">
+          <div className="flex flex-wrap items-center gap-1.5 border-2 border-[#09090B] rounded-[12px] p-1 bg-[#EFEAD8]">
             <button
               onClick={() => handleLocationFilterChange("ALL")}
-              className={`px-2.5 py-1 text-xs font-bold uppercase transition-none ${locationFilter === "ALL"
-                  ? "bg-ink text-paper shadow-neo-sm"
-                  : "bg-paper text-ink hover:bg-neutral-200"
+              className={`px-3 py-1.5 rounded-[8px] text-xs font-bold uppercase transition-colors ${locationFilter === "ALL"
+                  ? "bg-[#09090B] text-[#D2E823] shadow-[2px_2px_0px_0px_#09090B]"
+                  : "bg-transparent text-[#09090B] hover:bg-[#D2E823]/50"
                 }`}
             >
               All Regions
             </button>
             <button
               onClick={() => handleLocationFilterChange("INDIA")}
-              className={`px-2.5 py-1 text-xs font-bold uppercase transition-none flex items-center gap-1.5 ${locationFilter === "INDIA"
-                  ? "bg-ink text-paper shadow-neo-sm"
-                  : "bg-paper text-ink hover:bg-neutral-200"
+              className={`px-3 py-1.5 rounded-[8px] text-xs font-bold uppercase transition-colors flex items-center gap-1.5 ${locationFilter === "INDIA"
+                  ? "bg-[#09090B] text-[#D2E823] shadow-[2px_2px_0px_0px_#09090B]"
+                  : "bg-transparent text-[#09090B] hover:bg-[#D2E823]/50"
                 }`}
             >
               <CustomIndiaIcon size={15} />
@@ -343,9 +342,9 @@ export default function JobsPage() {
             </button>
             <button
               onClick={() => handleLocationFilterChange("REMOTE")}
-              className={`px-2.5 py-1 text-xs font-bold uppercase transition-none flex items-center gap-1.5 ${locationFilter === "REMOTE"
-                  ? "bg-ink text-paper shadow-neo-sm"
-                  : "bg-paper text-ink hover:bg-neutral-200"
+              className={`px-3 py-1.5 rounded-[8px] text-xs font-bold uppercase transition-colors flex items-center gap-1.5 ${locationFilter === "REMOTE"
+                  ? "bg-[#09090B] text-[#D2E823] shadow-[2px_2px_0px_0px_#09090B]"
+                  : "bg-transparent text-[#09090B] hover:bg-[#D2E823]/50"
                 }`}
             >
               <CustomGlobeIcon size={15} />
@@ -353,12 +352,12 @@ export default function JobsPage() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Filter className="w-4 h-4 text-ink/70" />
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <Filter className="w-4 h-4 text-[#09090B]/70 shrink-0" />
             <select
               value={selectedStatus}
               onChange={(e) => handleStatusChange(e.target.value)}
-              className="px-3 py-2 border-2 border-ink bg-paper text-xs font-bold uppercase focus:outline-none"
+              className="w-full sm:w-auto px-3 py-2 border-2 border-[#09090B] rounded-[12px] bg-[#F8F4E8] text-xs font-bold uppercase focus:outline-none"
             >
               <option value="ALL">All Statuses</option>
               <option value="DISCOVERED">Discovered</option>
@@ -374,7 +373,7 @@ export default function JobsPage() {
             </select>
           </div>
 
-          <label className="flex items-center gap-2 cursor-pointer select-none text-xs font-bold uppercase text-ink px-2.5 py-2 bg-mint/30 border-2 border-ink shadow-neo-sm">
+          <label className="w-full sm:w-auto flex items-center gap-2 cursor-pointer select-none text-xs font-bold uppercase text-[#09090B] px-3 py-2 bg-[#D2E823] border-2 border-[#09090B] rounded-[12px] shadow-[2px_2px_0px_0px_#09090B]">
             <input
               type="checkbox"
               checked={onlyMatching}
@@ -388,18 +387,121 @@ export default function JobsPage() {
           </label>
         </div>
 
-        {/* Jobs Table */}
-        <div className="neo-card bg-paper overflow-hidden">
+        {/* Mobile Jobs Card View (< 768px) */}
+        <div className={`md:hidden space-y-3 transition-opacity duration-150 ${isFetching && data ? "opacity-60" : "opacity-100"}`}>
+          {isLoading && !data ? (
+            <div className="neo-card p-8 text-center text-xs font-mono text-ink/70">
+              Loading discovered jobs...
+            </div>
+          ) : data?.jobs && data.jobs.length > 0 ? (
+            data.jobs.map((job) => {
+              const statusMeta = statusColorMap[job.status as ApplicationStatus];
+              const score = job.matchScore ? Math.round(job.matchScore) : null;
+
+              return (
+                <div
+                  key={job.id}
+                  onClick={() => setSelectedJobId(job.id)}
+                  className="neo-card p-4 bg-paper space-y-3 cursor-pointer active:translate-y-0.5 transition-transform"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="font-bold text-sm text-ink leading-snug">{job.title}</h3>
+                      <div className="text-[11px] font-mono text-ink/70 flex flex-wrap items-center gap-1.5 mt-1">
+                        <Building className="w-3 h-3 shrink-0" />
+                        <span>{job.company.name}</span>
+                        <span className="text-[9px] px-1.5 py-0.2 bg-neutral-200 border border-ink/40 rounded">
+                          {job.source}
+                        </span>
+                      </div>
+                    </div>
+                    {score !== null && (
+                      <span
+                        className={`shrink-0 px-2.5 py-0.5 border border-[#09090B] rounded-full text-xs font-mono font-bold ${
+                          score >= 80
+                            ? "bg-[#D2E823]"
+                            : score >= 70
+                              ? "bg-[#9ED8FF]"
+                              : "bg-[#F8F4E8]"
+                        }`}
+                      >
+                        {score}%
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-mono text-ink/80">
+                    <span className="flex items-center gap-1">
+                      <MapPin className="w-3 h-3 shrink-0 text-ink/50" />
+                      <span>{job.location || (job.remote ? "Remote" : "N/A")}</span>
+                    </span>
+                    <span className="font-bold text-ink">
+                      {formatSalaryRangeInr(job.salaryMin, job.salaryMax)}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-ink/15">
+                    <span
+                      className={`inline-block px-2.5 py-0.5 border border-[#09090B] rounded-full text-[10px] font-mono font-bold uppercase shadow-[2px_2px_0px_0px_#09090B] ${statusMeta.bg}`}
+                    >
+                      {statusMeta.label}
+                    </span>
+
+                    <div className="flex items-center gap-2">
+                      {job.applicationUrl && (
+                        <a
+                          href={job.applicationUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#D2E823] text-[#09090B] border-2 border-[#09090B] rounded-[10px] text-xs font-bold shadow-[2px_2px_0px_0px_#09090B] neo-shadow-press"
+                        >
+                          <span>Apply</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedJobId(job.id);
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#F8F4E8] hover:bg-[#D2E823] border-2 border-[#09090B] rounded-[10px] text-xs font-bold shadow-[2px_2px_0px_0px_#09090B] neo-shadow-press"
+                      >
+                        <span>Inspect</span>
+                        <ChevronRight className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          ) : (
+            <div className="neo-card p-8 text-center space-y-3">
+              <div className="inline-block p-4 bg-paper border-2 border-ink shadow-neo">
+                <CustomJobsIcon size={28} className="text-ink" />
+              </div>
+              <p className="font-display text-sm uppercase text-ink">
+                No Jobs Matching Your Criteria
+              </p>
+              <p className="text-xs font-mono text-ink/60">
+                Click &quot;Sync Discovery&quot; to poll Greenhouse, Lever, Ashby, Workday, and Indian Tech career platforms.
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Jobs Table (>= 768px) */}
+        <div className="hidden md:block neo-card bg-paper overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b-2 border-ink bg-neutral-100 text-[11px] font-mono uppercase text-ink/80 tracking-wider">
-                  <th className="py-3 px-4">Role & Company</th>
-                  <th className="py-3 px-4">Location</th>
-                  <th className="py-3 px-4">Compensation</th>
-                  <th className="py-3 px-4">Match Score</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                <tr className="border-b-2 border-[#09090B] bg-[#09090B] text-[11px] font-mono uppercase text-[#D2E823] tracking-wider">
+                  <th className="py-3.5 px-4">Role &amp; Company</th>
+                  <th className="py-3.5 px-4">Location</th>
+                  <th className="py-3.5 px-4">Compensation</th>
+                  <th className="py-3.5 px-4">Match Score</th>
+                  <th className="py-3.5 px-4">Status</th>
+                  <th className="py-3.5 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className={`divide-y-2 divide-ink/10 text-xs font-sans transition-opacity duration-150 ${isFetching && data ? "opacity-60" : "opacity-100"}`}>
@@ -447,11 +549,11 @@ export default function JobsPage() {
                         <td className="py-3.5 px-4 font-mono text-xs">
                           {score !== null ? (
                             <span
-                              className={`px-2 py-0.5 border border-ink font-bold ${score >= 80
-                                  ? "bg-mint"
+                              className={`px-2.5 py-0.5 border border-[#09090B] rounded-full font-bold ${score >= 80
+                                  ? "bg-[#D2E823]"
                                   : score >= 70
-                                    ? "bg-sky"
-                                    : "bg-paper"
+                                    ? "bg-[#9ED8FF]"
+                                    : "bg-[#F8F4E8]"
                                 }`}
                             >
                               {score}%
@@ -463,7 +565,7 @@ export default function JobsPage() {
 
                         <td className="py-3.5 px-4">
                           <span
-                            className={`inline-block px-2 py-0.5 border border-ink text-[10px] font-mono font-bold uppercase shadow-neo-sm ${statusMeta.bg}`}
+                            className={`inline-block px-2.5 py-0.5 border border-[#09090B] rounded-full text-[10px] font-mono font-bold uppercase shadow-[2px_2px_0px_0px_#09090B] ${statusMeta.bg}`}
                           >
                             {statusMeta.label}
                           </span>
@@ -477,7 +579,7 @@ export default function JobsPage() {
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 bg-mint text-ink border border-ink text-xs font-bold shadow-neo-sm neo-shadow-press"
+                                className="inline-flex items-center gap-1 px-3 py-1 bg-[#D2E823] text-[#09090B] border-2 border-[#09090B] rounded-[10px] text-xs font-bold shadow-[2px_2px_0px_0px_#09090B] neo-shadow-press"
                                 title="Open official job application page"
                               >
                                 <span>Apply</span>
@@ -489,7 +591,7 @@ export default function JobsPage() {
                                 e.stopPropagation();
                                 setSelectedJobId(job.id);
                               }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 bg-paper border border-ink text-xs font-bold shadow-neo-sm neo-shadow-press"
+                              className="inline-flex items-center gap-1 px-3 py-1 bg-[#F8F4E8] hover:bg-[#D2E823] border-2 border-[#09090B] rounded-[10px] text-xs font-bold shadow-[2px_2px_0px_0px_#09090B] neo-shadow-press"
                             >
                               <span>Inspect</span>
                               <ChevronRight className="w-3 h-3" />
@@ -521,8 +623,8 @@ export default function JobsPage() {
 
         {/* Pagination Bar */}
         {data && data.total > 0 && (
-          <div className="neo-card p-4 bg-paper flex flex-col sm:flex-row items-center justify-between gap-4 border-2 border-ink">
-            <div className="flex items-center gap-4 text-xs font-mono text-ink">
+          <div className="neo-card p-3.5 sm:p-4 bg-paper flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-4 border-2 border-ink">
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 sm:gap-4 text-xs font-mono text-ink">
               <span>
                 Showing <strong className="font-bold">{(page - 1) * pageSize + 1}</strong> to{" "}
                 <strong className="font-bold">{Math.min(page * pageSize, data.total)}</strong> of{" "}
@@ -547,7 +649,7 @@ export default function JobsPage() {
             </div>
 
             {/* Pagination Controls */}
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
               <button
                 onClick={() => setPage(1)}
                 disabled={page <= 1}

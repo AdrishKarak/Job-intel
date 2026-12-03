@@ -1,48 +1,23 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { UserButton, useUser, useAuth } from "@clerk/nextjs";
-import { Sidebar } from "./Sidebar";
-import {
-  JobIntelLogo,
-  CustomMenuToggle,
-} from "@/components/icons/CustomIcons";
+import { useAuth } from "@clerk/nextjs";
+import { HomeHeader } from "@/components/home/HomeHeader";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const pathname = usePathname();
   const { isLoaded, isSignedIn } = useAuth();
-  const { user } = useUser();
-
-  // Close mobile drawer when route changes
-  useEffect(() => {
-    setMobileMenuOpen(false);
-  }, [pathname]);
-
-  // Prevent background scrolling when mobile drawer is open
-  useEffect(() => {
-    if (mobileMenuOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "unset";
-    }
-    return () => {
-      document.body.style.overflow = "unset";
-    };
-  }, [mobileMenuOpen]);
 
   // Prevent child queries from executing before Clerk has finished loading credentials
   if (!isLoaded) {
     return (
-      <div className="min-h-screen bg-paper flex flex-col items-center justify-center p-6 select-none">
-        <div className="p-8 bg-paper border-4 border-ink shadow-neo flex flex-col items-center gap-4 max-w-sm text-center">
-          <div className="w-10 h-10 border-4 border-ink border-t-mint animate-spin" />
-          <h2 className="font-display text-xl uppercase tracking-tight text-ink">
+      <div className="min-h-screen bg-[#F8F4E8] flex flex-col items-center justify-center p-6 select-none">
+        <div className="p-8 bg-[#F8F4E8] border-2 border-[#09090B] rounded-[20px] shadow-[8px_8px_0px_0px_#09090B] flex flex-col items-center gap-4 max-w-sm text-center">
+          <div className="w-10 h-10 rounded-full border-4 border-[#09090B] border-t-[#D2E823] animate-spin" />
+          <h2 className="font-display text-xl uppercase tracking-tight text-[#09090B]">
             Authenticating Session
           </h2>
-          <p className="font-mono text-xs text-ink/70">
+          <p className="font-mono text-xs text-[#09090B]/70">
             Validating secure credentials and syncing intelligence telemetry...
           </p>
         </div>
@@ -53,20 +28,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Graceful state when user is not signed in
   if (!isSignedIn) {
     return (
-      <div className="min-h-screen bg-paper flex flex-col items-center justify-center p-6 select-none">
-        <div className="p-8 bg-paper border-4 border-ink shadow-neo flex flex-col items-center gap-4 max-w-md text-center">
-          <div className="p-3 bg-sun border-2 border-ink shadow-neo-sm font-bold text-ink">
-            🔐 Sign In Required
+      <div className="min-h-screen bg-[#F8F4E8] flex flex-col items-center justify-center p-6 select-none">
+        <div className="p-8 bg-[#F8F4E8] border-2 border-[#09090B] rounded-[20px] shadow-[8px_8px_0px_0px_#09090B] flex flex-col items-center gap-4 max-w-md text-center">
+          <div className="px-3.5 py-1.5 bg-[#D2E823] border-2 border-[#09090B] rounded-full shadow-[2px_2px_0px_0px_#09090B] font-mono font-bold text-xs uppercase text-[#09090B]">
+            Sign In Required
           </div>
-          <h2 className="font-display text-2xl uppercase tracking-tight text-ink">
+          <h2 className="font-display text-2xl uppercase tracking-tight text-[#09090B]">
             Access Restricted
           </h2>
-          <p className="font-mono text-xs text-ink/70 leading-relaxed">
+          <p className="font-mono text-xs text-[#09090B]/70 leading-relaxed">
             Please authenticate to access your autonomous dashboard, tracked jobs CRM, and personalized candidate profile.
           </p>
           <Link
             href="/sign-in"
-            className="w-full py-3 px-4 bg-mint border-2 border-ink shadow-neo font-bold text-sm text-ink hover:bg-mint/90 neo-shadow-press uppercase tracking-wider text-center"
+            className="w-full py-3.5 px-4 bg-[#09090B] text-[#D2E823] border-2 border-[#09090B] rounded-[12px] shadow-[4px_4px_0px_0px_#09090B] font-display text-sm neo-shadow-press uppercase tracking-tight text-center"
           >
             Sign In Now →
           </Link>
@@ -76,76 +51,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-paper flex flex-col antialiased">
-      {/* ── Fixed Desktop Sidebar (stays pinned when lists scroll) ── */}
-      <aside className="hidden lg:flex fixed inset-y-0 left-0 w-64 xl:w-72 h-screen z-30 flex-col bg-paper border-r-4 border-ink overflow-y-auto">
-        <Sidebar />
-      </aside>
-
-      {/* ── Sticky Mobile/Tablet Header Bar (< 1024px) ── */}
-      <header className="lg:hidden sticky top-0 z-40 bg-paper border-b-4 border-ink px-4 py-3 flex items-center justify-between shadow-neo-sm select-none">
-        <Link href="/" className="flex items-center gap-2.5">
-          <JobIntelLogo size={32} />
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="font-display text-lg tracking-tight text-ink uppercase leading-none">
-                JobIntel
-              </span>
-              <span className="text-[8px] font-mono font-black uppercase px-1 bg-mint border border-ink">
-                AI
-              </span>
-            </div>
-            <p className="text-[9px] font-mono text-ink/70 leading-none mt-0.5">
-              Autonomous Search
-            </p>
-          </div>
-        </Link>
-
-        <div className="flex items-center gap-2.5">
-          <UserButton
-            afterSignOutUrl="/sign-in"
-            appearance={{
-              elements: {
-                userButtonAvatarBox:
-                  "w-7 h-7 rounded-none border-2 border-ink shadow-neo-sm",
-              },
-            }}
+    <div className="min-h-screen bg-[#F8F4E8] text-[#09090B] flex flex-col antialiased relative">
+      {/* Global SVG Noise Overlay at 3% opacity */}
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-50 h-full w-full opacity-[0.03]"
+      >
+        <filter id="app-noise-filter">
+          <feTurbulence
+            type="fractalNoise"
+            baseFrequency="0.8"
+            numOctaves="4"
+            stitchTiles="stitch"
           />
-          <button
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-2 bg-paper border-2 border-ink shadow-neo-sm neo-shadow-press text-ink hover:bg-neutral-100 focus:outline-none"
-            aria-label="Toggle Navigation Drawer"
-            aria-expanded={mobileMenuOpen}
-          >
-            <CustomMenuToggle isOpen={mobileMenuOpen} size={20} />
-          </button>
-        </div>
-      </header>
+        </filter>
+        <rect width="100%" height="100%" filter="url(#app-noise-filter)" />
+      </svg>
 
-      {/* ── Mobile Navigation Drawer & Backdrop (< 1024px) ── */}
-      {mobileMenuOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex">
-          {/* Backdrop overlay */}
-          <div
-            className="fixed inset-0 bg-ink/60 backdrop-blur-xs transition-opacity animate-in fade-in duration-200"
-            onClick={() => setMobileMenuOpen(false)}
-            aria-hidden="true"
-          />
+      {/* Unified Top Navigation Bar (same as Home page) */}
+      <HomeHeader />
 
-          {/* Drawer sheet */}
-          <div className="relative w-72 sm:w-80 max-w-[85vw] h-full bg-paper border-r-4 border-ink shadow-neo-lg flex flex-col z-10 animate-in slide-in-from-left duration-200">
-            <Sidebar
-              onClose={() => setMobileMenuOpen(false)}
-              isMobileDrawer={true}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* ── Main Content Area (Offset by fixed sidebar on desktop) ── */}
-      <div className="lg:pl-64 xl:pl-72 flex-1 flex flex-col min-w-0 w-full min-h-screen">
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 xl:p-10 w-full min-w-0 overflow-x-hidden">
-          <div className="max-w-6xl mx-auto w-full min-w-0">{children}</div>
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0 w-full">
+        <main className="flex-1 px-4 sm:px-6 md:px-8 py-6 sm:py-8 lg:py-10 w-full min-w-0 overflow-x-hidden">
+          <div className="max-w-[1400px] mx-auto w-full min-w-0">{children}</div>
         </main>
       </div>
     </div>

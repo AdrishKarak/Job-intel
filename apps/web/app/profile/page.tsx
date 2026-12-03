@@ -13,7 +13,6 @@ import {
   AlertCircle,
   Loader2,
   FileText,
-  Sparkles,
   MapPin,
   DollarSign,
   Globe,
@@ -29,6 +28,7 @@ import { ExperienceRangeDoubleSlider } from "@/components/profile/ExperienceRang
 import {
   CustomProfileIcon,
   CustomSparkleIcon,
+  CustomTargetIcon,
   CustomIndiaIcon,
   CustomGlobeIcon,
 } from "@/components/icons/CustomIcons";
@@ -303,17 +303,16 @@ export default function ProfilePage() {
     <AppShell>
       <div className="space-y-8">
         {/* Header */}
-        <div className="border-b-4 border-ink pb-6 flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="border-b-2 border-[#09090B] pb-6 flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2.5">
-              <span className="p-1.5 bg-mint border-2 border-ink shadow-neo-sm font-black">
-                <CustomProfileIcon size={20} className="text-ink" />
-              </span>
-              <h1 className="font-display text-3xl sm:text-4xl md:text-5xl tracking-tight text-ink uppercase">
-                Candidate Profile
-              </h1>
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#D2E823] border-2 border-[#09090B] shadow-[2px_2px_0px_0px_#09090B] font-mono text-[11px] font-bold uppercase mb-3">
+              <CustomProfileIcon size={14} className="text-[#09090B]" />
+              <span>AI Match Calibration</span>
             </div>
-            <p className="mt-2 text-xs sm:text-sm text-ink/80 font-medium max-w-2xl">
+            <h1 className="font-display text-3xl sm:text-4xl md:text-5xl tracking-tight text-[#09090B] uppercase leading-[0.95]">
+              Candidate Profile
+            </h1>
+            <p className="mt-2 text-xs sm:text-sm text-[#09090B]/75 font-medium max-w-2xl">
               Configure target positions, preferred experience range, and search parameters to guide the autonomous job search agent.
             </p>
           </div>
@@ -321,7 +320,7 @@ export default function ProfilePage() {
             <button
               type="button"
               onClick={() => setShowSkillModal(true)}
-              className="flex items-center gap-2 px-4 py-2.5 bg-paper text-ink border-2 border-ink shadow-neo-sm font-bold text-sm neo-shadow-press"
+              className="flex items-center gap-2 px-4 py-2.5 bg-[#F8F4E8] hover:bg-[#D2E823] text-[#09090B] border-2 border-[#09090B] rounded-[12px] shadow-[2px_2px_0px_0px_#09090B] font-bold text-sm neo-shadow-press"
             >
               <Plus className="w-4 h-4" />
               <span>Add Skill</span>
@@ -330,21 +329,21 @@ export default function ProfilePage() {
               type="button"
               onClick={handleSaveWholeProfile}
               disabled={updateProfileMutation.isPending || globalSaveStatus === "saving"}
-              className="flex items-center gap-2 px-6 py-2.5 bg-mint text-ink border-2 border-ink shadow-neo font-display font-black text-sm uppercase tracking-wide neo-shadow-press"
+              className="flex items-center gap-2 px-6 py-2.5 bg-[#09090B] text-[#D2E823] border-2 border-[#09090B] rounded-[12px] shadow-[4px_4px_0px_0px_#09090B] font-display text-sm uppercase tracking-tight neo-shadow-press"
             >
               {globalSaveStatus === "saving" ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin text-ink" />
+                  <Loader2 className="w-4 h-4 animate-spin text-[#D2E823]" />
                   <span>Saving...</span>
                 </>
               ) : globalSaveStatus === "saved" ? (
                 <>
-                  <Check className="w-4 h-4 text-ink" />
+                  <Check className="w-4 h-4 text-[#D2E823]" />
                   <span>Profile Saved!</span>
                 </>
               ) : (
                 <>
-                  <Save className="w-4 h-4 text-ink" />
+                  <Save className="w-4 h-4 text-[#D2E823]" />
                   <span>Save Profile</span>
                 </>
               )}
@@ -353,29 +352,29 @@ export default function ProfilePage() {
         </div>
 
         {/* Resume Skill Extraction Box */}
-        <div className="neo-card p-6 md:p-8 bg-paper border-2 border-ink space-y-4">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-6">
-            <div className="flex items-center gap-4">
-              <div className="p-4 bg-mint border-2 border-ink shadow-neo">
-                <UploadCloud className="w-8 h-8 text-ink" />
+        <div className="neo-card p-4 sm:p-6 md:p-8 bg-[#F8F4E8] acid-dot-pattern space-y-4">
+          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-5 sm:gap-6 bg-[#F8F4E8]/95 p-4 sm:p-5 rounded-[16px] border-2 border-[#09090B]">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+              <div className="p-3 sm:p-4 bg-[#D2E823] border-2 border-[#09090B] rounded-[14px] shadow-[4px_4px_0px_0px_#09090B] shrink-0">
+                <UploadCloud className="w-7 h-7 sm:w-8 sm:h-8 text-[#09090B]" />
               </div>
-              <div>
-                <h2 className="font-display text-xl uppercase text-ink">
+              <div className="min-w-0">
+                <h2 className="font-display text-xl uppercase text-[#09090B]">
                   {data?.profile?.resumeParsedAt ? "Update Resume for Skill Extraction" : "Upload Resume for Skill Extraction"}
                 </h2>
-                <p className="text-xs font-mono text-ink/70">
+                <p className="text-xs font-mono text-[#09090B]/70 mt-1">
                   PDF or DOCX (max 10MB). Used solely by Gemini to extract verified tech skills for job matching. Permanently deleted immediately after parsing.
                 </p>
                 {data?.profile?.resumeParsedAt && (
-                  <p className="text-xs font-mono text-ink/60 mt-1">
+                  <p className="text-xs font-mono text-[#09090B]/60 mt-1">
                     Last parsed: {new Date(data.profile.resumeParsedAt).toLocaleString()}
                   </p>
                 )}
               </div>
             </div>
 
-            <div>
-              <label className="cursor-pointer inline-flex items-center gap-2 px-6 py-2.5 bg-ink text-paper border-2 border-ink shadow-neo font-bold text-sm neo-shadow-press">
+            <div className="w-full md:w-auto">
+              <label className="cursor-pointer w-full md:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 bg-[#09090B] text-[#D2E823] border-2 border-[#09090B] rounded-[12px] shadow-[4px_4px_0px_0px_#09090B] font-display text-xs uppercase neo-shadow-press">
                 {uploading ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -441,14 +440,14 @@ export default function ProfilePage() {
 
         {/* HITL Review / Preview Diff Modal */}
         {parseJobId && previewData?.status === "ready" && previewData.extracted && (
-          <div className="neo-card p-6 bg-paper border-4 border-ink shadow-neo-lg space-y-6 animate-in fade-in">
-            <div className="flex items-center justify-between border-b-2 border-ink pb-4">
-              <div className="flex items-center gap-3">
-                <span className="p-2 bg-mint border-2 border-ink shadow-neo-sm">
-                  <Sparkles className="w-5 h-5 text-ink" />
+          <div className="neo-card p-4 sm:p-6 bg-paper border-4 border-ink shadow-neo-lg space-y-6 animate-in fade-in">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b-2 border-ink pb-4">
+              <div className="flex items-start sm:items-center gap-3">
+                <span className="p-2 bg-mint border-2 border-ink shadow-neo-sm shrink-0">
+                  <CustomTargetIcon size={20} className="text-ink" />
                 </span>
                 <div>
-                  <h2 className="font-display text-xl uppercase text-ink">
+                  <h2 className="font-display text-lg sm:text-xl uppercase text-ink">
                     Review Extracted Skills (HITL Checkpoint)
                   </h2>
                   <p className="text-xs font-mono text-ink/70">
@@ -456,7 +455,7 @@ export default function ProfilePage() {
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 shrink-0">
                 <button
                   onClick={() => setParseJobId(null)}
                   className="px-4 py-2 bg-paper border-2 border-ink font-bold text-xs shadow-neo-sm neo-shadow-press"
@@ -628,11 +627,11 @@ export default function ProfilePage() {
                   value={preferredLocations}
                   onChange={(e) => setPreferredLocations(e.target.value)}
                   placeholder="e.g. Remote, San Francisco, Bangalore"
-                  className="w-full px-3 py-2 border-2 border-ink bg-paper text-xs font-mono focus:outline-none"
+                  className="w-full px-3.5 py-2.5 border-2 border-[#09090B] rounded-[12px] bg-[#F8F4E8] text-xs font-mono focus:outline-none focus:shadow-[2px_2px_0px_0px_#09090B]"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-ink mb-1 uppercase">
                     Min Expected Salary (₹)
@@ -644,7 +643,7 @@ export default function ProfilePage() {
                       setMinSalary(e.target.value ? Number(e.target.value) : "")
                     }
                     placeholder="e.g. 1200000 (12 LPA)"
-                    className="w-full px-3 py-2 border-2 border-ink bg-paper text-xs font-mono focus:outline-none"
+                    className="w-full px-3.5 py-2.5 border-2 border-[#09090B] rounded-[12px] bg-[#F8F4E8] text-xs font-mono focus:outline-none focus:shadow-[2px_2px_0px_0px_#09090B]"
                   />
                   {typeof minSalary === "number" && minSalary > 0 && (
                     <span className="text-[10px] text-ink/70 font-mono mt-1 block">
@@ -665,7 +664,7 @@ export default function ProfilePage() {
                       setMaxSalary(e.target.value ? Number(e.target.value) : "")
                     }
                     placeholder="e.g. 2500000 (25 LPA)"
-                    className="w-full px-3 py-2 border-2 border-ink bg-paper text-xs font-mono focus:outline-none"
+                    className="w-full px-3.5 py-2.5 border-2 border-[#09090B] rounded-[12px] bg-[#F8F4E8] text-xs font-mono focus:outline-none focus:shadow-[2px_2px_0px_0px_#09090B]"
                   />
                   {typeof maxSalary === "number" && maxSalary > 0 && (
                     <span className="text-[10px] text-ink/70 font-mono mt-1 block">
@@ -684,7 +683,7 @@ export default function ProfilePage() {
                 <select
                   value={remotePreference}
                   onChange={(e) => setRemotePreference(e.target.value as any)}
-                  className="w-full px-3 py-2 border-2 border-ink bg-paper text-xs font-mono focus:outline-none cursor-pointer"
+                  className="w-full px-3.5 py-2.5 border-2 border-[#09090B] rounded-[12px] bg-[#F8F4E8] text-xs font-mono focus:outline-none cursor-pointer"
                 >
                   <option value="REMOTE">Remote Only</option>
                   <option value="HYBRID">Hybrid</option>
@@ -733,7 +732,7 @@ export default function ProfilePage() {
                   </>
                 ) : (
                   <>
-                    <Sparkles className="w-4 h-4 text-mint" />
+                    <Save className="w-4 h-4 text-mint" />
                     <span>Save All Preferences</span>
                   </>
                 )}
@@ -765,20 +764,20 @@ export default function ProfilePage() {
                 Loading profile skills...
               </div>
             ) : data?.skills && data.skills.length > 0 ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
                 {data.skills.map((userSkill) => (
                   <div
                     key={userSkill.id}
-                    className="p-2.5 bg-paper border-2 border-ink shadow-neo-sm flex items-center justify-between gap-2"
+                    className="p-3 bg-[#F8F4E8] border-2 border-[#09090B] rounded-[12px] shadow-[2px_2px_0px_0px_#09090B] flex items-center justify-between gap-2"
                   >
                     <div className="min-w-0">
-                      <div className="font-bold text-xs text-ink truncate">
+                      <div className="font-bold text-xs text-[#09090B] truncate">
                         {userSkill.skill.name}
                       </div>
-                      <div className="flex items-center gap-1.5 mt-0.5">
+                      <div className="flex items-center gap-1.5 mt-1">
                         <span
-                          className={`text-[9px] px-1 py-0.2 border border-ink font-mono uppercase font-bold ${
-                            userSkill.source === "MANUAL" ? "bg-sky" : "bg-mint"
+                          className={`text-[9px] px-2 py-0.5 border border-[#09090B] rounded-full font-mono uppercase font-bold ${
+                            userSkill.source === "MANUAL" ? "bg-[#9ED8FF]" : "bg-[#D2E823]"
                           }`}
                         >
                           {userSkill.source}
@@ -817,18 +816,18 @@ export default function ProfilePage() {
         {/* ──────────────────────────────────────────────────────────── */}
         {/* SECTION 4: MASTER SAVE & SEARCH DISCOVERY CARD               */}
         {/* ──────────────────────────────────────────────────────────── */}
-        <div className="neo-card p-6 md:p-8 bg-paper border-4 border-ink shadow-neo-lg space-y-6">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-6 border-b-2 border-ink pb-6">
+        <div className="neo-card p-6 md:p-8 bg-[#09090B] text-[#F8F4E8] border-2 border-[#09090B] rounded-[24px] shadow-[8px_8px_0px_0px_#09090B] space-y-6">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-6 border-b-2 border-[#F8F4E8]/20 pb-6">
             <div className="space-y-1.5 text-center sm:text-left">
               <div className="flex items-center justify-center sm:justify-start gap-2.5">
-                <span className="p-2 bg-mint border-2 border-ink shadow-neo-xs">
-                  <Save className="w-5 h-5 text-ink" />
+                <span className="p-2 bg-[#D2E823] text-[#09090B] border-2 border-[#09090B] rounded-[10px]">
+                  <Save className="w-5 h-5" />
                 </span>
-                <h2 className="font-display text-xl uppercase text-ink">
-                  Save Entire Profile & Hunting Parameters
+                <h2 className="font-display text-xl uppercase text-[#F8F4E8]">
+                  Save Entire Profile &amp; Hunting Parameters
                 </h2>
               </div>
-              <p className="text-xs font-mono text-ink/70 max-w-xl">
+              <p className="text-xs font-mono text-[#F8F4E8]/75 max-w-xl">
                 Saves all configured target roles ({preferredRoles.length} selected), preferred experience range ({minExpYears}–{maxExpYears >= 30 ? "30+" : maxExpYears} years), location preferences, and compensation settings.
               </p>
             </div>
@@ -837,21 +836,21 @@ export default function ProfilePage() {
               type="button"
               onClick={handleSaveWholeProfile}
               disabled={updateProfileMutation.isPending || globalSaveStatus === "saving"}
-              className="w-full sm:w-auto px-8 py-3.5 bg-ink text-paper border-2 border-ink shadow-neo font-display font-black text-sm uppercase tracking-wider neo-shadow-press flex items-center justify-center gap-2.5 shrink-0"
+              className="w-full sm:w-auto px-8 py-3.5 bg-[#D2E823] text-[#09090B] border-2 border-[#D2E823] rounded-[12px] shadow-[4px_4px_0px_0px_#F8F4E8] font-display text-sm uppercase tracking-tight neo-shadow-press flex items-center justify-center gap-2.5 shrink-0"
             >
               {globalSaveStatus === "saving" ? (
                 <>
-                  <Loader2 className="w-5 h-5 animate-spin text-mint" />
+                  <Loader2 className="w-5 h-5 animate-spin text-[#09090B]" />
                   <span>Saving Whole Profile...</span>
                 </>
               ) : globalSaveStatus === "saved" ? (
                 <>
-                  <Check className="w-5 h-5 text-mint" />
+                  <Check className="w-5 h-5 text-[#09090B]" />
                   <span>Whole Profile Saved!</span>
                 </>
               ) : (
                 <>
-                  <Save className="w-5 h-5 text-mint" />
+                  <Save className="w-5 h-5 text-[#09090B]" />
                   <span>Save Whole Profile</span>
                 </>
               )}
@@ -859,7 +858,7 @@ export default function ProfilePage() {
           </div>
 
           {/* Next Steps: Autonomous vs Instant Job Search */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 bg-neutral-50 border-2 border-ink">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 bg-[#F8F4E8] text-[#09090B] border-2 border-[#09090B] rounded-[16px]">
             <div className="space-y-1 text-center sm:text-left">
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-mint border border-ink text-[10px] font-mono font-bold uppercase">
                 Autonomous Agent Active
@@ -913,10 +912,10 @@ export default function ProfilePage() {
 
       {/* Floating Save Toast Notification */}
       {globalSaveStatus === "saved" && (
-        <div className="fixed bottom-6 right-6 z-50 bg-mint border-3 border-ink shadow-neo-lg p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 max-w-lg animate-in slide-in-from-bottom-4">
+        <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:bottom-6 sm:right-6 z-50 bg-[#D2E823] border-2 border-[#09090B] rounded-[16px] shadow-[8px_8px_0px_0px_#09090B] p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 sm:max-w-lg">
           <div className="flex items-center gap-3">
-            <div className="w-7 h-7 bg-ink text-paper flex items-center justify-center font-black shrink-0">
-              <Check className="w-4 h-4 text-mint" />
+            <div className="w-8 h-8 rounded-[10px] bg-[#09090B] text-[#D2E823] flex items-center justify-center font-black shrink-0">
+              <Check className="w-4 h-4" />
             </div>
             <div>
               <p className="font-display text-xs uppercase text-ink font-black">

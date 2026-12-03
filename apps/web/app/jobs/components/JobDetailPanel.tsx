@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { trpc } from "@/lib/trpc/client";
 import { statusColorMap, formatSalaryRangeInr } from "@/lib/utils";
 import type { ApplicationStatus } from "@repo/shared-types";
@@ -44,6 +44,19 @@ export function JobDetailPanel({
   const [selectedStatus, setSelectedStatus] = useState<ApplicationStatus | null>(null);
   const [note, setNote] = useState("");
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [onClose]);
+
   const updateStatusMutation = trpc.jobs.updateStatus.useMutation({
     onSuccess: () => {
       onStatusUpdated?.();
@@ -77,13 +90,13 @@ export function JobDetailPanel({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl bg-paper min-h-screen border-l-4 border-ink shadow-neo-lg flex flex-col justify-between overflow-y-auto p-4 sm:p-6 md:p-8 animate-in slide-in-from-right duration-200">
+      <div className="w-full max-w-2xl bg-[#F8F4E8] h-full max-h-[100dvh] border-l-2 border-[#09090B] shadow-[-8px_0px_0px_0px_#09090B] flex flex-col justify-between overflow-y-auto p-4 sm:p-6 md:p-8">
         <div className="space-y-6">
           {/* Header */}
-          <div className="flex items-start justify-between border-b-2 border-ink pb-4">
-            <div className="space-y-1">
+          <div className="flex items-start justify-between gap-3 border-b-2 border-ink pb-4">
+            <div className="space-y-1 min-w-0">
               <span
-                className={`inline-block px-2.5 py-0.5 border-2 border-ink text-xs font-mono font-bold uppercase shadow-neo-sm ${statusMeta.bg}`}
+                className={`inline-block px-3 py-0.5 border-2 border-[#09090B] rounded-full text-xs font-mono font-bold uppercase shadow-[2px_2px_0px_0px_#09090B] ${statusMeta.bg}`}
               >
                 {statusMeta.label}
               </span>
@@ -109,17 +122,17 @@ export function JobDetailPanel({
             </div>
             <button
               onClick={onClose}
-              className="p-1.5 border-2 border-ink bg-paper hover:bg-neutral-100 shadow-neo-sm neo-shadow-press"
+              className="p-2 border-2 border-[#09090B] rounded-[10px] bg-[#F8F4E8] hover:bg-[#D2E823] shadow-[2px_2px_0px_0px_#09090B] neo-shadow-press"
             >
-              <X className="w-5 h-5 text-ink" />
+              <X className="w-5 h-5 text-[#09090B]" />
             </button>
           </div>
 
           {/* External Apply Button & HITL Notice */}
-          <div className="p-4 bg-mint/30 border-2 border-ink shadow-neo-sm space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-ink uppercase flex items-center gap-1.5">
-                <CustomSparkleIcon size={16} className="text-ink" />
+          <div className="p-4 bg-[#D2E823]/30 border-2 border-[#09090B] rounded-[16px] shadow-[2px_2px_0px_0px_#09090B] space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs font-bold text-[#09090B] uppercase flex items-center gap-1.5">
+                <CustomSparkleIcon size={16} className="text-[#09090B]" />
                 <span>Ready to Apply</span>
               </span>
               {job?.applicationUrl && (
@@ -127,7 +140,7 @@ export function JobDetailPanel({
                   href={job.applicationUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-ink text-paper border-2 border-ink shadow-neo-sm font-bold text-xs neo-shadow-press"
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-[#09090B] text-[#D2E823] border-2 border-[#09090B] rounded-[12px] shadow-[2px_2px_0px_0px_#09090B] font-display text-xs uppercase neo-shadow-press"
                 >
                   <span>Apply on Company Website</span>
                   <ExternalLink className="w-3.5 h-3.5" />
@@ -153,10 +166,10 @@ export function JobDetailPanel({
                   <button
                     key={status}
                     onClick={() => handleStatusChange(status)}
-                    className={`px-2.5 py-1 text-xs font-bold border-2 border-ink shadow-neo-sm neo-shadow-press ${
+                    className={`px-3 py-1 rounded-full text-xs font-bold border-2 border-[#09090B] shadow-[2px_2px_0px_0px_#09090B] neo-shadow-press ${
                       isSelected
-                        ? "bg-ink text-paper shadow-neo"
-                        : `${meta.bg} text-ink hover:opacity-90`
+                        ? "bg-[#09090B] text-[#D2E823] shadow-[4px_4px_0px_0px_#09090B]"
+                        : `${meta.bg} text-[#09090B] hover:opacity-90`
                     }`}
                   >
                     {meta.label}
@@ -316,7 +329,7 @@ export function JobDetailPanel({
                   return (
                     <div
                       key={h.id}
-                      className="flex items-start justify-between text-xs font-mono border-b border-ink/20 pb-1.5 last:border-none"
+                      className="flex flex-col sm:flex-row sm:items-start justify-between gap-1 text-xs font-mono border-b border-ink/20 pb-1.5 last:border-none"
                     >
                       <div>
                         <span
@@ -347,7 +360,7 @@ export function JobDetailPanel({
         <div className="pt-6 border-t-2 border-ink flex justify-end">
           <button
             onClick={onClose}
-            className="px-6 py-2 bg-ink text-paper border-2 border-ink shadow-neo font-bold text-xs neo-shadow-press"
+            className="px-6 py-2.5 bg-[#09090B] text-[#D2E823] border-2 border-[#09090B] rounded-[12px] shadow-[4px_4px_0px_0px_#09090B] font-display text-xs uppercase neo-shadow-press"
           >
             Close Panel
           </button>

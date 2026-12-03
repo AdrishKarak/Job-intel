@@ -1,31 +1,32 @@
 import type { Metadata } from "next";
-import { Inter, Archivo_Black, IBM_Plex_Mono } from "next/font/google";
+import { Space_Grotesk, Dela_Gothic_One, Space_Mono } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
 import { TRPCProvider } from "@/lib/trpc/Provider";
 import "./globals.css";
 
-const inter = Inter({
+const spaceGrotesk = Space_Grotesk({
+  weight: ["400", "500", "600", "700"],
   subsets: ["latin"],
-  variable: "--font-inter",
+  variable: "--font-space",
   display: "swap",
 });
 
-const archivoBlack = Archivo_Black({
+const delaGothicOne = Dela_Gothic_One({
   weight: "400",
   subsets: ["latin"],
-  variable: "--font-archivo-black",
+  variable: "--font-dela",
   display: "swap",
 });
 
-const ibmPlexMono = IBM_Plex_Mono({
-  weight: ["400", "500", "600"],
+const spaceMono = Space_Mono({
+  weight: ["400", "700"],
   subsets: ["latin"],
-  variable: "--font-ibm-plex-mono",
+  variable: "--font-space-mono",
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "AI Job Intelligence Platform",
+  title: "JobIntel — AI Career Radar",
   description: "Autonomous, personalized job-search assistant",
 };
 
@@ -39,12 +40,21 @@ export default function RootLayout({
     "pk_test_YWRhcHRpbmctYmx1ZWpheS0zNzM3LmNsZXJrLmFjY291bnRzLmRldiQ";
 
   return (
-    <ClerkProvider publishableKey={publishableKey}>
+    <ClerkProvider
+      publishableKey={publishableKey}
+      signInUrl="/sign-in"
+      signUpUrl="/sign-up"
+      signInForceRedirectUrl="/"
+      signUpForceRedirectUrl="/"
+      signInFallbackRedirectUrl="/"
+      signUpFallbackRedirectUrl="/"
+      afterSignOutUrl="/sign-in"
+    >
       <html
         lang="en"
-        className={`${inter.variable} ${archivoBlack.variable} ${ibmPlexMono.variable}`}
+        className={`${spaceGrotesk.variable} ${delaGothicOne.variable} ${spaceMono.variable}`}
       >
-        <body className="min-h-screen bg-paper text-ink antialiased font-sans">
+        <body className="min-h-screen bg-[#F8F4E8] text-[#09090B] antialiased font-sans selection:bg-[#D2E823] selection:text-[#09090B]">
           <TRPCProvider>{children}</TRPCProvider>
         </body>
       </html>

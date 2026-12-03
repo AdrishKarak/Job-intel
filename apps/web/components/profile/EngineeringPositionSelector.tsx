@@ -7,7 +7,6 @@ import {
   Check,
   Briefcase,
   ChevronDown,
-  Sparkles,
   Plus,
   Filter,
 } from "lucide-react";
@@ -130,11 +129,11 @@ export function EngineeringPositionSelector({
 
       {/* Selected Roles Chips Area */}
       {selectedRoles.length > 0 ? (
-        <div className="p-3 bg-neutral-50 border-2 border-ink shadow-neo-xs flex flex-wrap gap-2 max-h-48 overflow-y-auto">
+        <div className="p-3 bg-[#F8F4E8] border-2 border-[#09090B] rounded-[12px] shadow-[2px_2px_0px_0px_#09090B] flex flex-wrap gap-2 max-h-48 overflow-y-auto">
           {selectedRoles.map((role) => (
             <span
               key={role}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-mint border border-ink text-xs font-mono font-bold text-ink shadow-neo-xs animate-in fade-in"
+              className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#D2E823] border border-[#09090B] rounded-full text-xs font-mono font-bold text-[#09090B] shadow-[2px_2px_0px_0px_#09090B]"
             >
               <Briefcase className="w-3 h-3 text-ink/70" />
               <span>{role}</span>
@@ -163,7 +162,7 @@ export function EngineeringPositionSelector({
         <button
           type="button"
           onClick={() => handleAddPresetGroup("Graduate & Entry-Level")}
-          className="px-2 py-0.5 bg-paper hover:bg-mint border border-ink font-bold text-[11px] shadow-neo-xs transition-colors"
+          className="px-2.5 py-1 bg-[#F8F4E8] hover:bg-[#D2E823] border border-[#09090B] rounded-full font-bold text-[11px] shadow-[2px_2px_0px_0px_#09090B] transition-colors"
         >
           + Graduate & Entry (GET/Associate)
         </button>
@@ -211,7 +210,7 @@ export function EngineeringPositionSelector({
           </div>
 
           {/* Search Input Box */}
-          <div className="relative flex-1 flex items-center">
+          <div className="relative flex-1 min-w-0 flex items-center">
             <Search className="w-4 h-4 text-ink/50 absolute left-3 pointer-events-none" />
             <input
               ref={inputRef}

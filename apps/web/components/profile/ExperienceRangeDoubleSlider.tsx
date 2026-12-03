@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Sliders, Sparkles, Check, Loader2, Info, ArrowRight } from "lucide-react";
+import { Sliders, Save, Check, Loader2, Info, ArrowRight } from "lucide-react";
 
 interface ExperienceRangeDoubleSliderProps {
   minYears: number;
@@ -106,7 +106,7 @@ export function ExperienceRangeDoubleSlider({
   const rangeWidth = maxPercent - minPercent;
 
   return (
-    <div className="neo-card p-6 md:p-8 bg-paper border-2 border-ink space-y-6">
+    <div className="neo-card p-4 sm:p-6 md:p-8 bg-paper border-2 border-ink space-y-6">
       {/* Header and Save Button */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b-2 border-ink pb-4">
         <div>
@@ -126,14 +126,14 @@ export function ExperienceRangeDoubleSlider({
             type="button"
             onClick={() => onSave(clampedMin, clampedMax)}
             disabled={isSaving || saveStatus === "saving"}
-            className="flex items-center gap-2 px-5 py-2.5 bg-ink text-paper border-2 border-ink shadow-neo font-bold text-xs uppercase neo-shadow-press self-start sm:self-auto shrink-0"
+            className="flex items-center gap-2 px-5 py-2.5 bg-[#09090B] text-[#D2E823] border-2 border-[#09090B] rounded-[12px] shadow-[4px_4px_0px_0px_#09090B] font-display text-xs uppercase neo-shadow-press self-start sm:self-auto shrink-0"
           >
             {saveStatus === "saving" ? (
               <Loader2 className="w-4 h-4 animate-spin text-mint" />
             ) : saveStatus === "saved" ? (
               <Check className="w-4 h-4 text-mint" />
             ) : (
-              <Sparkles className="w-4 h-4 text-mint" />
+              <Save className="w-4 h-4 text-mint" />
             )}
             <span>
               {saveStatus === "saving"
@@ -147,7 +147,7 @@ export function ExperienceRangeDoubleSlider({
       </div>
 
       {/* Target Experience Range Display Banner */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center p-5 bg-neutral-50/80 border-2 border-ink shadow-neo-sm">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center p-5 bg-[#F8F4E8] border-2 border-[#09090B] rounded-[16px] shadow-[2px_2px_0px_0px_#09090B]">
         {/* Big Range Values */}
         <div className="space-y-1">
           <span className="text-[10px] font-mono font-bold uppercase text-ink/60">
@@ -189,28 +189,28 @@ export function ExperienceRangeDoubleSlider({
       {/* Interactive Dual Slider Track */}
       <div className="space-y-4 pt-2">
         {/* Range Labels */}
-        <div className="flex items-center justify-between text-xs font-mono font-bold text-ink/70">
+        <div className="flex items-center justify-between text-[11px] sm:text-xs font-mono font-bold text-ink/70 gap-1">
           <span className="flex items-center gap-1">
-            <span className="w-2.5 h-2.5 bg-mint border border-ink inline-block" />
-            0 Yrs (Fresher / GET)
+            <span className="w-2.5 h-2.5 bg-mint border border-ink inline-block shrink-0" />
+            <span>0 Yrs<span className="hidden sm:inline"> (Fresher / GET)</span></span>
           </span>
           <span>5 Yrs</span>
-          <span>10 Yrs (Lead)</span>
+          <span>10 Yrs<span className="hidden sm:inline"> (Lead)</span></span>
           <span>20 Yrs</span>
           <span className="flex items-center gap-1">
-            30+ Yrs (Leadership)
-            <span className="w-2.5 h-2.5 bg-ink inline-block" />
+            <span>30+ Yrs<span className="hidden sm:inline"> (Leadership)</span></span>
+            <span className="w-2.5 h-2.5 bg-ink inline-block shrink-0" />
           </span>
         </div>
 
         {/* Double Slider Container */}
         <div className="relative w-full h-8 flex items-center">
           {/* Base Gray Track */}
-          <div className="absolute left-0 right-0 h-3.5 bg-neutral-200 border-2 border-ink shadow-neo-xs" />
+          <div className="absolute left-0 right-0 h-3.5 bg-[#EFEAD8] border-2 border-[#09090B] rounded-full shadow-[2px_2px_0px_0px_#09090B]" />
 
           {/* Active Highlighted Range Bar */}
           <div
-            className="absolute h-3.5 bg-mint border-y-2 border-ink transition-all"
+            className="absolute h-3.5 bg-[#D2E823] border-y-2 border-[#09090B] transition-all"
             style={{
               left: `${minPercent}%`,
               width: `${rangeWidth}%`,
@@ -260,7 +260,7 @@ export function ExperienceRangeDoubleSlider({
                 type="button"
                 onClick={() => handleMinChange(clampedMin - 1)}
                 disabled={clampedMin <= 0}
-                className="w-7 h-7 bg-paper border border-ink font-mono font-bold text-sm flex items-center justify-center hover:bg-neutral-100 disabled:opacity-40"
+                className="w-9 h-9 bg-paper border border-ink font-mono font-bold text-sm flex items-center justify-center hover:bg-neutral-100 disabled:opacity-40"
               >
                 -
               </button>
@@ -268,7 +268,7 @@ export function ExperienceRangeDoubleSlider({
                 type="button"
                 onClick={() => handleMinChange(clampedMin + 1)}
                 disabled={clampedMin >= clampedMax}
-                className="w-7 h-7 bg-paper border border-ink font-mono font-bold text-sm flex items-center justify-center hover:bg-neutral-100 disabled:opacity-40"
+                className="w-9 h-9 bg-paper border border-ink font-mono font-bold text-sm flex items-center justify-center hover:bg-neutral-100 disabled:opacity-40"
               >
                 +
               </button>
@@ -290,7 +290,7 @@ export function ExperienceRangeDoubleSlider({
                 type="button"
                 onClick={() => handleMaxChange(clampedMax - 1)}
                 disabled={clampedMax <= clampedMin}
-                className="w-7 h-7 bg-paper border border-ink font-mono font-bold text-sm flex items-center justify-center hover:bg-neutral-100 disabled:opacity-40"
+                className="w-9 h-9 bg-paper border border-ink font-mono font-bold text-sm flex items-center justify-center hover:bg-neutral-100 disabled:opacity-40"
               >
                 -
               </button>
@@ -298,7 +298,7 @@ export function ExperienceRangeDoubleSlider({
                 type="button"
                 onClick={() => handleMaxChange(clampedMax + 1)}
                 disabled={clampedMax >= MAX_SLIDER_LIMIT}
-                className="w-7 h-7 bg-paper border border-ink font-mono font-bold text-sm flex items-center justify-center hover:bg-neutral-100 disabled:opacity-40"
+                className="w-9 h-9 bg-paper border border-ink font-mono font-bold text-sm flex items-center justify-center hover:bg-neutral-100 disabled:opacity-40"
               >
                 +
               </button>
