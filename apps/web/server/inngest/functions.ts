@@ -1,10 +1,20 @@
 import { inngest } from "./client";
 import { prisma } from "@repo/db";
+import { geminiKeyPool } from "@repo/ai-clients";
 import { generateDailyReport } from "../reporting";
 import { searchAndSyncJobs } from "../discovery";
-import { scoreJobsForUser } from "../matching";
+import { generateGroundedExplanation, scoreJobsForUser } from "../matching";
 import { logger } from "../logger";
 import { sendEmail } from "../email";
+import {
+  DEFAULT_SYNC_BUDGET,
+  createRunTimeGuard,
+  isCircuitOpen,
+  isDryRun,
+  isPreviewDeploymentBlocked,
+  recordSyncFailure,
+  recordSyncSuccess,
+} from "./guards";
 
 // Default once-daily sync at 17:00 UTC (10:30 PM IST), 2h before daily report at 19:00 UTC
 export const DEFAULT_JOB_SYNC_CRON = "0 17 * * *";
@@ -37,6 +47,8 @@ export const dailyReportCron = inngest.createFunction(
   {
     id: "daily-job-report-trigger",
     retries: 1,
+    concurrency: [{ limit: 1 }],
+    timeouts: { finish: "3m" },
     triggers: [{ cron: "0 19 * * *" }],
     onFailure: async ({ error, event }: any) => {
       safeOnFailureLog(
@@ -48,89 +60,328 @@ export const dailyReportCron = inngest.createFunction(
     },
   },
   async ({ step }: any) => {
-    // Step 1: Find users with candidate profiles
+    if (isPreviewDeploymentBlocked()) {
+      return { skipped: true, reason: "preview_deployment" };
+    }
+    if (isDryRun()) {
+      return { skipped: true, dryRun: true };
+    }
+
+    // Step 1: Find users with candidate profiles (small IDs only)
     const users = await step.run("load-active-users", async () => {
       return prisma.user.findMany({
         where: {
           profile: { isNot: null },
         },
-        select: { id: true, email: true },
+        select: { id: true },
       });
     });
 
-    // Step 2: Generate and email reports for each candidate
-    const results = await step.run("generate-reports", async () => {
-      const reports = [];
-      for (const user of users) {
+    if (!users || users.length === 0) {
+      return { totalUsers: 0, results: [] };
+    }
+
+    // Step 2: Independently retryable per-user report generation
+    const results = [];
+    for (const user of users) {
+      const res = await step.run(`generate-report-${user.id}`, async () => {
         try {
           const report = await generateDailyReport(user.id);
-          reports.push({ userId: user.id, reportId: report.id, success: true });
+          return { userId: user.id, reportId: report.id, success: true };
         } catch (err: any) {
           logger.error("dailyReportCron.user", `Daily report failed for user ${user.id}`, {
             userId: user.id,
             metadata: { error: err.message },
           });
-          reports.push({ userId: user.id, success: false, error: err.message });
+          return { userId: user.id, success: false, error: err.message };
         }
-      }
-      return reports;
-    });
+      });
+      results.push(res);
+    }
 
     return { totalUsers: users.length, results };
   }
 );
 
 /**
- * Periodic ATS Job Discovery & Scoring Cron
+ * Orchestrator for Periodic ATS Job Discovery & Scoring.
+ * Loads a small batch of users + least-recently-synced companies and fans out per-user events.
  */
 export const syncDiscoveryCron = inngest.createFunction(
   {
     id: "periodic-job-sync",
     retries: 0, // Do not retry timed-out/failed syncs; wait for next scheduled run
-    triggers: [{ cron: JOB_SYNC_CRON }],
+    concurrency: [{ limit: 1 }],
+    timeouts: { finish: "5m" },
+    triggers: [{ cron: JOB_SYNC_CRON }, { event: "job-intel/sync.requested" }],
     onFailure: async ({ error, event }: any) => {
+      const errMsg = error instanceof Error ? error.message : String(error ?? "Unknown error");
       safeOnFailureLog(
         "inngest.syncDiscoveryCron.onFailure",
         "Periodic sync cron execution failed",
         error,
         event?.data?.run_id || "sync_failure"
       );
+      try {
+        await recordSyncFailure(errMsg);
+      } catch {
+        // Never throw from failure handler
+      }
     },
   },
   async ({ step }: any) => {
-    // Kill switch: exit immediately with near-zero CPU and zero DB queries when disabled
+    if (isPreviewDeploymentBlocked()) {
+      return { skipped: true, reason: "preview_deployment" };
+    }
     if (!isJobSyncEnabled()) {
       return { skipped: true, reason: "JOB_SYNC_ENABLED=false" };
     }
 
-    const users = await step.run("load-users-for-sync", async () => {
-      return prisma.user.findMany({
-        select: { id: true },
-      });
+    const circuit = isCircuitOpen();
+    if (circuit.open) {
+      return { skipped: true, reason: "circuit_breaker_open", retryAt: circuit.retryAt };
+    }
+
+    const plan = await step.run("load-sync-plan", async () => {
+      const [users, companies] = await Promise.all([
+        prisma.user.findMany({
+          where: { profile: { isNot: null } },
+          select: { id: true },
+        }),
+        prisma.company.findMany({
+          where: { active: true },
+          orderBy: [{ atsType: "asc" }, { updatedAt: "asc" }],
+          select: { id: true },
+          take: 15,
+        }),
+      ]);
+
+      return {
+        userIds: users.map((u) => u.id),
+        companyIds: companies.map((c) => c.id),
+        batchKey: new Date().toISOString().slice(0, 13), // hourly dedupe key
+      };
     });
 
-    const syncResults = await step.run("sync-and-score-jobs", async () => {
-      const summary = [];
-      for (const u of users) {
-        try {
-          const syncRes = await searchAndSyncJobs(u.id);
-          const scoreRes = await scoreJobsForUser(u.id);
-          summary.push({
-            userId: u.id,
-            discovered: syncRes.newJobsCount,
-            scored: scoreRes.scored.length,
+    if (!plan.userIds.length) {
+      return { skipped: true, reason: "no_active_profiles" };
+    }
+
+    if (isDryRun()) {
+      return {
+        dryRun: true,
+        usersPlanned: plan.userIds.length,
+        companiesPlanned: plan.companyIds.length,
+      };
+    }
+
+    await step.sendEvent(
+      "fan-out-user-sync",
+      plan.userIds.map((userId: string) => ({
+        name: "job-intel/sync.user",
+        data: {
+          userId,
+          companyIds: plan.companyIds,
+          includeOpenPlatforms: true,
+          batchKey: plan.batchKey,
+        },
+      }))
+    );
+
+    return {
+      fannedOutUsers: plan.userIds.length,
+      companyBatchSize: plan.companyIds.length,
+    };
+  }
+);
+
+/**
+ * Fan-out Worker: executes bounded discovery, unscored-only scoring, and offloaded AI explanations
+ * as small independently retryable steps with tiny serializable outputs.
+ */
+export const syncUserJobsWorker = inngest.createFunction(
+  {
+    id: "sync-user-jobs-worker",
+    retries: 1,
+    concurrency: [{ limit: 1 }],
+    throttle: { limit: 2, period: "1m" },
+    idempotency: "event.data.userId + '-' + event.data.batchKey",
+    timeouts: { finish: "5m" },
+    triggers: [{ event: "job-intel/sync.user" }],
+    onFailure: async ({ error, event }: any) => {
+      const errMsg = error instanceof Error ? error.message : String(error ?? "Unknown error");
+      safeOnFailureLog(
+        "inngest.syncUserJobsWorker.onFailure",
+        "User sync worker execution failed",
+        error,
+        event?.data?.run_id || "worker_failure"
+      );
+      try {
+        await recordSyncFailure(errMsg);
+      } catch {
+        // Never throw from failure handler
+      }
+    },
+  },
+  async ({ event, step }: any) => {
+    if (isPreviewDeploymentBlocked()) {
+      return { skipped: true, reason: "preview_deployment" };
+    }
+    if (!isJobSyncEnabled()) {
+      return { skipped: true, reason: "JOB_SYNC_ENABLED=false" };
+    }
+
+    const { userId, companyIds, includeOpenPlatforms = true } = event?.data || {};
+    if (!userId) {
+      return { skipped: true, reason: "missing_userId" };
+    }
+
+    // Step 1: Discover jobs for bounded company batch
+    const discovery = await step.run("discover-ats-batch", async () => {
+      const guard = createRunTimeGuard(DEFAULT_SYNC_BUDGET.maxRunTimeMs);
+      const res = await searchAndSyncJobs(userId, {
+        companyIds: Array.isArray(companyIds) && companyIds.length > 0 ? companyIds : undefined,
+        includeOpenPlatforms,
+        maxExternalCalls: DEFAULT_SYNC_BUDGET.maxExternalCalls,
+        deadlineMs: guard.deadlineMs,
+        dryRun: isDryRun(),
+      });
+
+      return {
+        createdJobIds: res.createdJobIds.slice(0, 25),
+        newJobsCount: res.newJobsCount,
+        updatedJobsCount: res.updatedJobsCount,
+        skippedUnchangedCount: res.skippedUnchangedCount,
+        companiesQueried: res.companiesQueried,
+        stoppedEarly: res.stoppedEarly,
+        budgetExhausted: res.budgetExhausted,
+        durationMs: res.durationMs,
+      };
+    });
+
+    // Step 2: Score ONLY newly created (or unscored) jobs, bounded and fast
+    const scoring = await step.run("score-new-jobs", async () => {
+      const guard = createRunTimeGuard(DEFAULT_SYNC_BUDGET.maxRunTimeMs);
+      const targetIds = discovery.createdJobIds.length > 0 ? discovery.createdJobIds : undefined;
+      const canUseAiGateway =
+        typeof step?.ai?.infer === "function" &&
+        typeof step?.ai?.models?.gemini === "function" &&
+        geminiKeyPool.size > 0 &&
+        process.env.INNGEST_AI_GATEWAY_ENABLED === "true";
+
+      const scoreRes = await scoreJobsForUser(userId, targetIds, {
+        maxJobs: 20,
+        maxLlmCalls: DEFAULT_SYNC_BUDGET.maxLlmCalls,
+        deadlineMs: guard.deadlineMs,
+        skipAiExplanation: canUseAiGateway,
+        dryRun: isDryRun(),
+      });
+
+      return {
+        scoredCount: scoreRes.scored.length,
+        failedCount: scoreRes.failed.length,
+        highFitJobIds: canUseAiGateway
+          ? scoreRes.scored
+              .filter((s) => s.matchScore >= 55)
+              .slice(0, DEFAULT_SYNC_BUDGET.maxLlmCalls)
+              .map((s) => s.jobId)
+          : [],
+      };
+    });
+
+    // Step 3 (Optional): Offload batched LLM explanation generation via Inngest AI Gateway
+    // when INNGEST_AI_GATEWAY_ENABLED=true so Vercel spends 0ms waiting on Gemini
+    if (
+      scoring.highFitJobIds.length > 0 &&
+      process.env.INNGEST_AI_GATEWAY_ENABLED === "true" &&
+      !isDryRun()
+    ) {
+      const apiKey = geminiKeyPool.getNextKey();
+      if (apiKey) {
+        const jobsToExplain = await step.run("load-jobs-for-ai", async () => {
+          return prisma.job.findMany({
+            where: { id: { in: scoring.highFitJobIds }, userId },
+            select: {
+              id: true,
+              title: true,
+              matchScore: true,
+              matchedSkills: true,
+              missingSkills: true,
+            },
           });
-        } catch (err: any) {
-          logger.error("syncDiscoveryCron.user", `Background discovery sync failed for ${u.id}`, {
-            userId: u.id,
-            metadata: { error: err.message },
-          });
+        });
+
+        if (jobsToExplain.length > 0) {
+          try {
+            const promptPayload = jobsToExplain.map((j: any) => ({
+              id: j.id,
+              title: j.title,
+              score: Math.round(j.matchScore || 0),
+              matched: (j.matchedSkills || []).slice(0, 6),
+              missing: (j.missingSkills || []).slice(0, 4),
+            }));
+
+            const aiRes = await step.ai.infer("ai-explanations-gateway", {
+              model: step.ai.models.gemini({
+                model: "gemini-2.0-flash-lite",
+                apiKey,
+              }),
+              body: {
+                contents: [
+                  {
+                    role: "user",
+                    parts: [
+                      {
+                        text: `Return a JSON array of {"id": string, "explanation": string} (2 concise sentences per job using ONLY the provided matched/missing skills and score). Input:\n${JSON.stringify(promptPayload)}`,
+                      },
+                    ],
+                  },
+                ],
+                generationConfig: {
+                  temperature: 0.2,
+                  maxOutputTokens: 600,
+                  responseMimeType: "application/json",
+                },
+              },
+            });
+
+            const textPart = aiRes?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (textPart) {
+              await step.run("persist-ai-explanations", async () => {
+                const parsed = JSON.parse(textPart);
+                if (Array.isArray(parsed)) {
+                  await Promise.all(
+                    parsed
+                      .filter((item) => item?.id && typeof item?.explanation === "string")
+                      .map((item) =>
+                        prisma.job.updateMany({
+                          where: { id: item.id, userId },
+                          data: { aiExplanation: item.explanation.trim() },
+                        })
+                      )
+                  );
+                }
+              });
+            }
+          } catch {
+            // Grounded explanations are already persisted in Step 2 as safe fallback
+            void generateGroundedExplanation;
+          }
         }
       }
-      return summary;
-    });
+    }
 
-    return { usersSynced: users.length, syncResults };
+    recordSyncSuccess();
+
+    return {
+      userId,
+      discovered: discovery.newJobsCount,
+      updated: discovery.updatedJobsCount,
+      skippedUnchanged: discovery.skippedUnchangedCount,
+      scored: scoring.scoredCount,
+      stoppedEarly: discovery.stoppedEarly,
+      budgetExhausted: discovery.budgetExhausted,
+    };
   }
 );
 
@@ -141,6 +392,8 @@ export const dailyHealthSummaryCron = inngest.createFunction(
   {
     id: "daily-health-summary",
     retries: 1,
+    concurrency: [{ limit: 1 }],
+    timeouts: { finish: "1m" },
     triggers: [{ cron: "0 8 * * *" }], // Daily at 8:00 AM UTC
     onFailure: async ({ error, event }: any) => {
       safeOnFailureLog(
@@ -152,6 +405,13 @@ export const dailyHealthSummaryCron = inngest.createFunction(
     },
   },
   async ({ step }: any) => {
+    if (isPreviewDeploymentBlocked()) {
+      return { skipped: true, reason: "preview_deployment" };
+    }
+    if (isDryRun()) {
+      return { skipped: true, dryRun: true };
+    }
+
     const metrics = await step.run("gather-platform-vitals", async () => {
       const past24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
