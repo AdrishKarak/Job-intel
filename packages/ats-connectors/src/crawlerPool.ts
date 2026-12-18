@@ -60,10 +60,15 @@ class CrawlerKeyPool {
 
   public resetCooldowns() {
     this.cooldowns.clear();
+    crawlResponseCache.clear();
   }
 }
 
 export const firecrawlPool = new CrawlerKeyPool();
+
+const MAX_SCRAPE_TEXT_CHARS = 30_000;
+const CRAWL_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes in-memory TTL
+const crawlResponseCache = new Map<string, { text: string; engineUsed: "FIRECRAWL" | "SCRAPEDO" | "DIRECT_FETCH" | "FALLBACK"; expiresAt: number }>();
 
 /**
  * Attempts scraping via Firecrawl with multi-key failover
@@ -72,13 +77,12 @@ export async function scrapeViaFirecrawl(targetUrl: string): Promise<string | nu
   const allKeys = firecrawlPool.getFirecrawlKeys();
   if (allKeys.length === 0) return null;
 
-  for (let attempt = 0; attempt < allKeys.length; attempt++) {
+  const maxAttempts = Math.min(allKeys.length, 2);
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const apiKey = firecrawlPool.getAvailableKey();
     if (!apiKey) break;
 
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 6000);
       const response = await fetch("https://api.firecrawl.dev/v1/scrape", {
         method: "POST",
         headers: {
@@ -87,11 +91,11 @@ export async function scrapeViaFirecrawl(targetUrl: string): Promise<string | nu
         },
         body: JSON.stringify({
           url: targetUrl,
-          formats: ["markdown", "html"],
+          formats: ["markdown"],
+          onlyMainContent: true,
         }),
-        signal: controller.signal,
+        signal: AbortSignal.timeout(6000),
       });
-      clearTimeout(timeout);
 
       // Handle exhaustion status codes
       if (response.status === 429 || response.status === 402) {
@@ -103,7 +107,7 @@ export async function scrapeViaFirecrawl(targetUrl: string): Promise<string | nu
 
       if (response.ok) {
         const result = (await response.json()) as FirecrawlScrapeResponse;
-        const text = result.data?.markdown || stripHtml(result.data?.html || "");
+        const text = (result.data?.markdown || stripHtml(result.data?.html || "")).slice(0, MAX_SCRAPE_TEXT_CHARS);
         if (text && text.trim().length > 20) {
           return text;
         }
@@ -131,19 +135,16 @@ export async function scrapeViaScrapedo(targetUrl: string): Promise<string | nul
   }
 
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
     const scrapedoUrl = `https://api.scrape.do/?token=${encodeURIComponent(apiKey)}&url=${encodeURIComponent(targetUrl)}`;
 
     const response = await fetch(scrapedoUrl, {
       method: "GET",
-      signal: controller.signal,
+      signal: AbortSignal.timeout(8000),
     });
-    clearTimeout(timeout);
 
     if (response.ok) {
       const html = await response.text();
-      const text = stripHtml(html);
+      const text = stripHtml(html).slice(0, MAX_SCRAPE_TEXT_CHARS);
       if (text && text.trim().length > 20) {
         return text;
       }
@@ -162,17 +163,14 @@ export async function scrapeViaScrapedo(targetUrl: string): Promise<string | nul
  */
 export async function scrapeViaDirectFetch(targetUrl: string): Promise<string | null> {
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 4000);
     const res = await fetch(targetUrl, {
       headers: { "User-Agent": "JobIntelBot/1.0 (Mozilla/5.0 Compatible)" },
-      signal: controller.signal,
+      signal: AbortSignal.timeout(4000),
     });
-    clearTimeout(timeout);
 
     if (res.ok) {
       const html = await res.text();
-      return stripHtml(html);
+      return stripHtml(html).slice(0, MAX_SCRAPE_TEXT_CHARS);
     }
   } catch {
     // Suppress network errors on direct fetch fallback
@@ -189,25 +187,46 @@ export async function crawlTargetPage(
   targetUrl: string,
   companyName: string
 ): Promise<{ text: string; engineUsed: "FIRECRAWL" | "SCRAPEDO" | "DIRECT_FETCH" | "FALLBACK" }> {
+  const cached = crawlResponseCache.get(targetUrl);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { text: cached.text, engineUsed: cached.engineUsed };
+  }
+
+  const cacheAndReturn = (
+    text: string,
+    engineUsed: "FIRECRAWL" | "SCRAPEDO" | "DIRECT_FETCH" | "FALLBACK"
+  ) => {
+    if (crawlResponseCache.size > 100) {
+      const oldest = crawlResponseCache.keys().next().value;
+      if (oldest !== undefined) crawlResponseCache.delete(oldest);
+    }
+    crawlResponseCache.set(targetUrl, {
+      text,
+      engineUsed,
+      expiresAt: Date.now() + CRAWL_CACHE_TTL_MS,
+    });
+    return { text, engineUsed };
+  };
+
   // 1. Try Firecrawl multi-key pool
   const firecrawlResult = await scrapeViaFirecrawl(targetUrl);
   if (firecrawlResult) {
-    return { text: firecrawlResult, engineUsed: "FIRECRAWL" };
+    return cacheAndReturn(firecrawlResult, "FIRECRAWL");
   }
 
   // 2. Try Scrape.do
   const scrapedoResult = await scrapeViaScrapedo(targetUrl);
   if (scrapedoResult) {
-    return { text: scrapedoResult, engineUsed: "SCRAPEDO" };
+    return cacheAndReturn(scrapedoResult, "SCRAPEDO");
   }
 
   // 3. Try direct HTTP fetch
   const directResult = await scrapeViaDirectFetch(targetUrl);
   if (directResult) {
-    return { text: directResult, engineUsed: "DIRECT_FETCH" };
+    return cacheAndReturn(directResult, "DIRECT_FETCH");
   }
 
-  // 4. Fallback text so pipeline never crashes
+  // 4. Fallback text so pipeline never crashes (don't long-cache fallbacks)
   return {
     text: `${companyName} Career Opportunities and Open Engineering Positions`,
     engineUsed: "FALLBACK",

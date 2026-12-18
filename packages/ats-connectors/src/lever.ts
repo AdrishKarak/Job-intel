@@ -5,6 +5,7 @@ import {
   extractSalaryRange,
   extractSkillsFromText,
 } from "./normalize";
+import { fetchJsonWithTimeout } from "./fetchWithTimeout";
 
 export interface LeverPostingRaw {
   id: string;
@@ -21,52 +22,31 @@ export interface LeverPostingRaw {
   createdAt?: number;
 }
 
+const MAX_BOARD_JOBS = 250;
+const MAX_DESC_CHARS = 4000;
+
 export async function fetchLeverJobs(
   siteSlug: string,
   companyName: string
 ): Promise<NormalizedJob[]> {
   const url = `https://api.lever.co/v0/postings/${siteSlug}?mode=json`;
 
-  let response: Response | null = null;
-  let attempts = 0;
+  const postings = await fetchJsonWithTimeout<LeverPostingRaw[]>(url, {
+    headers: {
+      Accept: "application/json",
+      "User-Agent": "JobIntelBot/1.0",
+    },
+    timeoutMs: 10_000,
+    maxAttempts: 2,
+    label: `Lever(${siteSlug})`,
+  });
 
-  while (attempts < 2) {
-    try {
-      attempts++;
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 10000); // 10s timeout
-
-      response = await fetch(url, {
-        signal: controller.signal,
-        headers: {
-          Accept: "application/json",
-          "User-Agent": "JobIntelBot/1.0",
-        },
-      });
-      clearTimeout(timeout);
-
-      if (response.ok) {
-        break;
-      }
-    } catch (err) {
-      if (attempts >= 2) throw err;
-      await new Promise((res) => setTimeout(res, 2000)); // 2s backoff
-    }
-  }
-
-  if (!response || !response.ok) {
-    throw new Error(
-      `Lever API failed for slug ${siteSlug} with status ${response?.status}`
-    );
-  }
-
-  const postings = (await response.json()) as LeverPostingRaw[];
   if (!Array.isArray(postings)) {
     return [];
   }
 
-  return postings.map((raw) => {
-    const rawDescription = raw.descriptionPlain || stripHtml(raw.description || "");
+  return postings.slice(0, MAX_BOARD_JOBS).map((raw) => {
+    const rawDescription = (raw.descriptionPlain || stripHtml(raw.description || "")).slice(0, MAX_DESC_CHARS);
     const locationName = raw.categories?.location ?? null;
     const remote = isRemotePosition(locationName, raw.text);
     const { salaryMin, salaryMax } = extractSalaryRange(rawDescription);

@@ -5,6 +5,7 @@ import {
   extractSalaryRange,
   extractSkillsFromText,
 } from "./normalize";
+import { fetchJsonWithTimeout } from "./fetchWithTimeout";
 
 export interface AshbyJobRaw {
   id: string;
@@ -23,51 +24,31 @@ export interface AshbyResponse {
   jobPostings?: AshbyJobRaw[];
 }
 
+const MAX_BOARD_JOBS = 250;
+const MAX_DESC_CHARS = 4000;
+
 export async function fetchAshbyJobs(
   boardName: string,
   companyName: string
 ): Promise<NormalizedJob[]> {
   const url = `https://api.ashbyhq.com/posting-api/job-board/${boardName}`;
 
-  let response: Response | null = null;
-  let attempts = 0;
+  const data = await fetchJsonWithTimeout<AshbyResponse>(url, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      "User-Agent": "JobIntelBot/1.0",
+    },
+    timeoutMs: 10_000,
+    maxAttempts: 2,
+    label: `Ashby(${boardName})`,
+  });
 
-  while (attempts < 2) {
-    try {
-      attempts++;
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 10000);
-
-      // Ashby public job board endpoint accepts GET requests
-      response = await fetch(url, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          "User-Agent": "JobIntelBot/1.0",
-        },
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeout);
-      if (response.ok) break;
-    } catch (err) {
-      if (attempts >= 2) throw err;
-      await new Promise((res) => setTimeout(res, 2000));
-    }
-  }
-
-  if (!response || !response.ok) {
-    throw new Error(
-      `Ashby API failed for board ${boardName} with status ${response?.status}`
-    );
-  }
-
-  const data = (await response.json()) as AshbyResponse;
   const rawJobs = data.jobs || data.jobPostings || [];
 
-  return rawJobs.map((raw) => {
+  return rawJobs.slice(0, MAX_BOARD_JOBS).map((raw) => {
     const rawDesc = raw.descriptionPlain || raw.descriptionHtml || "";
-    const cleanDesc = stripHtml(rawDesc);
+    const cleanDesc = stripHtml(rawDesc).slice(0, MAX_DESC_CHARS);
     const locationStr = raw.location || null;
     const remote = raw.isRemote || isRemotePosition(locationStr, raw.title);
     const { salaryMin, salaryMax } = extractSalaryRange(cleanDesc);

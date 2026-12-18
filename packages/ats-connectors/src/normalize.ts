@@ -1,23 +1,32 @@
 import type { NormalizedJob } from "@repo/shared-types";
 
+const MAX_HTML_INPUT_CHARS = 80_000;
+const MAX_SKILL_SCAN_CHARS = 6_000;
+
+const HTML_ENTITY_MAP: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&nbsp;": " ",
+};
+const HTML_ENTITY_REGEX = /&(?:amp|lt|gt|quot|#39|nbsp);/g;
+
 /**
- * Strips HTML formatting and normalizes whitespace
+ * Strips HTML formatting and normalizes whitespace (capped to avoid regex CPU spikes on huge pages)
  */
 export function stripHtml(html: string): string {
   if (!html) return "";
-  return html
+  const bounded = html.length > MAX_HTML_INPUT_CHARS ? html.slice(0, MAX_HTML_INPUT_CHARS) : html;
+  return bounded
     .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
     .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "")
     .replace(/<br\s*[\/]?>/gi, "\n")
     .replace(/<\/p>/gi, "\n\n")
     .replace(/<\/li>/gi, "\n")
     .replace(/<[^>]+>/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&nbsp;/g, " ")
+    .replace(HTML_ENTITY_REGEX, (m) => HTML_ENTITY_MAP[m] ?? " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -124,17 +133,25 @@ const KNOWN_SKILLS = [
   "Kafka", "RabbitMQ", "Microservices", "Distributed Systems", "Machine Learning", "LLM"
 ];
 
-export function extractSkillsFromText(text: string): string[] {
-  const matched = new Set<string>();
-  const escapeRegex = (s: string) => s.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
+// Pre-compile regex matchers once at module load instead of 40× per job posting
+const KNOWN_SKILL_MATCHERS = KNOWN_SKILLS.map((skill) => {
+  const escaped = skill.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
+  const start = /^\w/.test(skill) ? "(?:^|[^a-zA-Z0-9_])" : "(?:^|\\s)";
+  const end = /\w$/.test(skill) ? "(?![a-zA-Z0-9_+#])" : "(?:$|[^a-zA-Z0-9_+#])";
+  return {
+    canonical: skill === "Golang" ? "Go" : skill,
+    regex: new RegExp(`${start}${escaped}${end}`, "i"),
+  };
+});
 
-  for (const skill of KNOWN_SKILLS) {
-    const escaped = escapeRegex(skill);
-    const start = /^\w/.test(skill) ? "(?:^|[^a-zA-Z0-9_])" : "(?:^|\\s)";
-    const end = /\w$/.test(skill) ? "(?![a-zA-Z0-9_+#])" : "(?:$|[^a-zA-Z0-9_+#])";
-    const regex = new RegExp(`${start}${escaped}${end}`, "i");
-    if (regex.test(text)) {
-      matched.add(skill === "Golang" ? "Go" : skill);
+export function extractSkillsFromText(text: string): string[] {
+  if (!text) return [];
+  const sample = text.length > MAX_SKILL_SCAN_CHARS ? text.slice(0, MAX_SKILL_SCAN_CHARS) : text;
+  const matched = new Set<string>();
+
+  for (const { canonical, regex } of KNOWN_SKILL_MATCHERS) {
+    if (regex.test(sample)) {
+      matched.add(canonical);
     }
   }
   return Array.from(matched);

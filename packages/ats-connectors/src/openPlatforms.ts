@@ -72,28 +72,24 @@ export async function fetchRemotiveOpenJobs(
     const queryParam = searchQuery ? `&search=${encodeURIComponent(searchQuery)}` : "";
     const url = `https://remotive.com/api/remote-jobs?category=software-dev&limit=${limit}${queryParam}`;
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-
     const res = await fetch(url, {
-      signal: controller.signal,
+      signal: AbortSignal.timeout(8000),
       headers: {
         Accept: "application/json",
         "User-Agent": "JobIntelBot/1.0",
       },
     });
-    clearTimeout(timeout);
 
     if (!res.ok) {
       return [];
     }
 
     const data = await res.json();
-    const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+    const jobs = Array.isArray(data.jobs) ? data.jobs.slice(0, limit) : [];
 
     return jobs.map((j: any) => {
       const { salaryMin, salaryMax } = extractSalaryRange(j.salary || "");
-      const cleanDesc = stripHtml(j.description || "");
+      const cleanDesc = stripHtml(j.description || "").slice(0, 4000);
       const extractedSkills = Array.isArray(j.tags) && j.tags.length > 0
         ? Array.from(new Set([...j.tags, ...extractSkillsFromText(cleanDesc)]))
         : extractSkillsFromText(cleanDesc);
@@ -106,7 +102,7 @@ export async function fetchRemotiveOpenJobs(
         remote: true,
         salaryMin,
         salaryMax,
-        description: cleanDesc.slice(0, 4000),
+        description: cleanDesc,
         applicationUrl: j.url || "https://remotive.com",
         source: "FIRECRAWL" as const,
         skills: extractedSkills.slice(0, 15),
@@ -127,17 +123,13 @@ export async function fetchArbeitnowOpenJobs(
   try {
     const url = "https://www.arbeitnow.com/api/job-board-api";
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-
     const res = await fetch(url, {
-      signal: controller.signal,
+      signal: AbortSignal.timeout(8000),
       headers: {
         Accept: "application/json",
         "User-Agent": "JobIntelBot/1.0",
       },
     });
-    clearTimeout(timeout);
 
     if (!res.ok) {
       return [];
@@ -147,7 +139,7 @@ export async function fetchArbeitnowOpenJobs(
     const rawList = Array.isArray(data.data) ? data.data.slice(0, limit) : [];
 
     return rawList.map((j: any) => {
-      const cleanDesc = stripHtml(j.description || "");
+      const cleanDesc = stripHtml(j.description || "").slice(0, 4000);
       const { salaryMin, salaryMax } = extractSalaryRange(cleanDesc);
       const isRemote = j.remote || isRemotePosition(j.location, j.title);
       const tags = Array.isArray(j.tags) ? j.tags : [];
@@ -163,7 +155,7 @@ export async function fetchArbeitnowOpenJobs(
         remote: isRemote,
         salaryMin,
         salaryMax,
-        description: cleanDesc.slice(0, 4000),
+        description: cleanDesc,
         applicationUrl: j.url || "https://www.arbeitnow.com",
         source: "FIRECRAWL" as const,
         skills: extractedSkills.slice(0, 15),
@@ -183,10 +175,12 @@ export async function fetchOpenPlatformJobs(options?: {
   roles?: string[];
   locations?: string[];
   limitPerSource?: number;
+  skipCompanies?: Set<string>;
 }): Promise<NormalizedJob[]> {
   const limit = options?.limitPerSource ?? 25;
   const primaryRole = options?.roles?.[0] || "Software Engineer";
   const allResults: NormalizedJob[] = [];
+  const skip = options?.skipCompanies;
 
   const wantsIndia = (options?.locations || []).some((l) =>
     /india|bengaluru|bangalore|hyderabad|pune|chennai|gurugram|delhi|mumbai/i.test(l)
@@ -197,13 +191,17 @@ export async function fetchOpenPlatformJobs(options?: {
     fetchArbeitnowOpenJobs(limit).catch(() => []),
   ];
 
-  // If candidate is open to or seeking India positions, poll targeted Indian tech boards
+  // If candidate is open to or seeking India positions, poll targeted Indian tech boards not already queried
   if (wantsIndia || (options?.locations || []).length === 0) {
-    tasks.push(
-      fetchLeverJobs("meesho", "Meesho").catch(() => []),
-      fetchLeverJobs("cred", "CRED").catch(() => []),
-      fetchWorkdayJobs("nvidia:NVIDIAExternalCareerSite:wd5", "NVIDIA", "Software Engineer India").catch(() => [])
-    );
+    if (!skip?.has("Meesho")) {
+      tasks.push(fetchLeverJobs("meesho", "Meesho").catch(() => []));
+    }
+    if (!skip?.has("CRED")) {
+      tasks.push(fetchLeverJobs("cred", "CRED").catch(() => []));
+    }
+    if (!skip?.has("NVIDIA")) {
+      tasks.push(fetchWorkdayJobs("nvidia:NVIDIAExternalCareerSite:wd5", "NVIDIA", "Software Engineer India").catch(() => []));
+    }
   }
 
   // Settle all parallel fetches gracefully without failing the entire batch

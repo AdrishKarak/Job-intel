@@ -2,6 +2,28 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
 import { geminiKeyPool } from "./keyPool";
 
 export const EMBEDDING_DIMENSION = 1536;
+const EMBEDDING_TIMEOUT_MS = 8_000;
+const MAX_EMBEDDING_CACHE_SIZE = 250;
+
+const genAIClientCache = new Map<string, GoogleGenerativeAI>();
+const embeddingCache = new Map<string, number[]>();
+
+function getGeminiClient(apiKey: string): GoogleGenerativeAI {
+  let client = genAIClientCache.get(apiKey);
+  if (!client) {
+    client = new GoogleGenerativeAI(apiKey);
+    genAIClientCache.set(apiKey, client);
+  }
+  return client;
+}
+
+function setCachedEmbedding(key: string, vec: number[]) {
+  if (embeddingCache.size >= MAX_EMBEDDING_CACHE_SIZE) {
+    const oldest = embeddingCache.keys().next().value;
+    if (oldest !== undefined) embeddingCache.delete(oldest);
+  }
+  embeddingCache.set(key, vec);
+}
 
 /**
  * Calculates cosine similarity between two vector arrays
@@ -63,28 +85,41 @@ let hasWarnedEmbeddingFallback = false;
  * Generates an embedding vector of length 1536 for semantic matching
  */
 export async function getEmbedding(text: string): Promise<number[]> {
+  const input = text.slice(0, 4000);
+  const cached = embeddingCache.get(input);
+  if (cached) {
+    return cached;
+  }
+
   const allKeys = geminiKeyPool.getAllKeys();
 
   if (allKeys.length === 0) {
-    return generateDeterministicEmbedding(text);
+    const vec = generateDeterministicEmbedding(input);
+    setCachedEmbedding(input, vec);
+    return vec;
   }
 
-  for (let attempt = 0; attempt < allKeys.length; attempt++) {
+  const maxAttempts = Math.min(allKeys.length, 2);
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const apiKey = geminiKeyPool.getNextKey();
     if (!apiKey) break;
 
     try {
-      const genAI = new GoogleGenerativeAI(apiKey);
-      const model = genAI.getGenerativeModel({ model: "text-embedding-004" });
-      const result = await model.embedContent(text.slice(0, 8000));
+      const genAI = getGeminiClient(apiKey);
+      const model = genAI.getGenerativeModel(
+        { model: "text-embedding-004" },
+        { timeout: EMBEDDING_TIMEOUT_MS }
+      );
+      const result = await model.embedContent(input, { timeout: EMBEDDING_TIMEOUT_MS });
       const rawValues = result.embedding.values;
 
       if (!rawValues || rawValues.length === 0) {
-        return generateDeterministicEmbedding(text);
+        return generateDeterministicEmbedding(input);
       }
 
       // Ensure dimension equals 1536 (pad or truncate to match vector(1536) in schema.prisma)
       if (rawValues.length === EMBEDDING_DIMENSION) {
+        setCachedEmbedding(input, rawValues);
         return rawValues;
       }
 
@@ -92,6 +127,7 @@ export async function getEmbedding(text: string): Promise<number[]> {
       for (let i = 0; i < EMBEDDING_DIMENSION; i++) {
         adjusted[i] = rawValues[i % rawValues.length];
       }
+      setCachedEmbedding(input, adjusted);
       return adjusted;
     } catch (err: any) {
       const msg = err.message || "";
@@ -107,5 +143,7 @@ export async function getEmbedding(text: string): Promise<number[]> {
     hasWarnedEmbeddingFallback = true;
     console.warn("Gemini embedding endpoint unavailable; using deterministic unit-vector fallback.");
   }
-  return generateDeterministicEmbedding(text);
+  const fallback = generateDeterministicEmbedding(input);
+  setCachedEmbedding(input, fallback);
+  return fallback;
 }

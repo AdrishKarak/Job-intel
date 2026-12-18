@@ -1,9 +1,26 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { geminiKeyPool } from "./keyPool";
 
+const genAIClientCache = new Map<string, GoogleGenerativeAI>();
+
+function getGeminiClient(apiKey: string): GoogleGenerativeAI {
+  let client = genAIClientCache.get(apiKey);
+  if (!client) {
+    client = new GoogleGenerativeAI(apiKey);
+    genAIClientCache.set(apiKey, client);
+  }
+  return client;
+}
+
 export async function generateTextWithGemini(
   prompt: string,
-  options?: { model?: string; temperature?: number; jsonMode?: boolean }
+  options?: {
+    model?: string;
+    temperature?: number;
+    jsonMode?: boolean;
+    maxOutputTokens?: number;
+    timeoutMs?: number;
+  }
 ): Promise<string> {
   const allKeys = geminiKeyPool.getAllKeys();
   if (allKeys.length === 0) {
@@ -12,29 +29,34 @@ export async function generateTextWithGemini(
 
   const modelCandidates = options?.model
     ? [options.model]
-    : ["gemini-1.5-flash", "gemini-3.8-flash", "gemini-flash-latest"];
+    : ["gemini-2.0-flash-lite", "gemini-1.5-flash"];
+  const timeoutMs = options?.timeoutMs ?? 12_000;
 
   let lastError: any = null;
 
-  // Try each healthy key in the pool
-  const maxAttempts = Math.max(allKeys.length, 2);
+  // Try each healthy key in the pool (bounded to at most 2 keys per call to avoid timeout cascades)
+  const maxAttempts = Math.min(allKeys.length, 2);
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const apiKey = geminiKeyPool.getNextKey();
     if (!apiKey) break;
 
-    const genAI = new GoogleGenerativeAI(apiKey);
+    const genAI = getGeminiClient(apiKey);
 
     for (const modelName of modelCandidates) {
       try {
-        const model = genAI.getGenerativeModel({
-          model: modelName,
-          generationConfig: {
-            temperature: options?.temperature ?? 0.2,
-            responseMimeType: options?.jsonMode ? "application/json" : undefined,
+        const model = genAI.getGenerativeModel(
+          {
+            model: modelName,
+            generationConfig: {
+              temperature: options?.temperature ?? 0.2,
+              maxOutputTokens: options?.maxOutputTokens,
+              responseMimeType: options?.jsonMode ? "application/json" : undefined,
+            },
           },
-        });
+          { timeout: timeoutMs }
+        );
 
-        const response = await model.generateContent(prompt);
+        const response = await model.generateContent(prompt, { timeout: timeoutMs });
         return response.response.text();
       } catch (err: any) {
         lastError = err;
@@ -58,7 +80,7 @@ export async function generateTextWithGemini(
           continue;
         }
 
-        // For other fatal errors, throw or try next
+        // For timeouts or other fatal errors, abort quickly instead of hanging
         break;
       }
     }

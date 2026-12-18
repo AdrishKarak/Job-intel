@@ -2,16 +2,18 @@ import { groqKeyPool } from "./keyPool";
 
 export async function generateTextWithGroq(
   prompt: string,
-  options?: { model?: string; temperature?: number }
+  options?: { model?: string; temperature?: number; maxTokens?: number; timeoutMs?: number }
 ): Promise<string> {
   const allKeys = groqKeyPool.getAllKeys();
   if (allKeys.length === 0) {
     throw new Error("GROQ_API_KEY is not configured");
   }
 
+  const timeoutMs = options?.timeoutMs ?? 10_000;
   let lastStatus = 0;
+  const maxAttempts = Math.min(allKeys.length, 2);
 
-  for (let attempt = 0; attempt < allKeys.length; attempt++) {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const apiKey = groqKeyPool.getNextKey();
     if (!apiKey) break;
 
@@ -25,7 +27,9 @@ export async function generateTextWithGroq(
         model: options?.model || "llama-3.1-8b-instant",
         messages: [{ role: "user", content: prompt }],
         temperature: options?.temperature ?? 0.2,
+        max_tokens: options?.maxTokens ?? 250,
       }),
+      signal: AbortSignal.timeout(timeoutMs),
     });
 
     if (response.status === 429) {
