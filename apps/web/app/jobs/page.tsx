@@ -1,7 +1,7 @@
 
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { trpc } from "@/lib/trpc/client";
 import { statusColorMap, formatSalaryRangeInr } from "@/lib/utils";
@@ -50,6 +50,8 @@ export default function JobsPage() {
     message: string;
   } | null>(null);
 
+  const notificationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // Debounce search keystrokes to eliminate redundant network queries and DB scans
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -58,20 +60,34 @@ export default function JobsPage() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
+  useEffect(() => {
+    return () => {
+      if (notificationTimerRef.current) {
+        clearTimeout(notificationTimerRef.current);
+      }
+    };
+  }, []);
+
   const showNotification = (type: "success" | "info" | "warning", message: string) => {
     setNotification({ type, message });
-    setTimeout(() => {
+    if (notificationTimerRef.current) {
+      clearTimeout(notificationTimerRef.current);
+    }
+    notificationTimerRef.current = setTimeout(() => {
       setNotification((curr) => (curr?.message === message ? null : curr));
     }, 7000);
   };
 
-  const filters = {
-    role: debouncedRole,
-    status: selectedStatus === "ALL" ? undefined : (selectedStatus as ApplicationStatus),
-    remote: locationFilter === "REMOTE" ? true : undefined,
-    location: locationFilter === "INDIA" ? "India" : undefined,
-    onlyMatching: onlyMatching,
-  };
+  const filters = useMemo(
+    () => ({
+      role: debouncedRole,
+      status: selectedStatus === "ALL" ? undefined : (selectedStatus as ApplicationStatus),
+      remote: locationFilter === "REMOTE" ? true : undefined,
+      location: locationFilter === "INDIA" ? "India" : undefined,
+      onlyMatching,
+    }),
+    [debouncedRole, selectedStatus, locationFilter, onlyMatching]
+  );
 
   const { data, isLoading, isFetching, refetch } = trpc.jobs.list.useQuery(
     {

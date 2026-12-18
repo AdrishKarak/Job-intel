@@ -54,6 +54,8 @@ export function BentoFeatureGrid() {
             src="/bento-dark.jpg"
             alt=""
             aria-hidden="true"
+            loading="lazy"
+            decoding="async"
             className="absolute inset-0 w-full h-full object-cover opacity-40 mix-blend-overlay pointer-events-none select-none"
           />
 

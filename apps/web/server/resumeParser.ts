@@ -1,6 +1,4 @@
 import { generateTextWithGemini, geminiKeyPool } from "@repo/ai-clients";
-import mammoth from "mammoth";
-import pdfParse from "pdf-parse";
 import {
   ResumeParsedOutputSchema,
   type ResumeParsedOutput,
@@ -38,6 +36,7 @@ export async function extractTextFromBuffer(
 
   if (ext.endsWith(".pdf")) {
     try {
+      const pdfParse = (await import("pdf-parse")).default;
       const data = await pdfParse(buffer);
       if (data.text && data.text.trim().length > 0) {
         return data.text;
@@ -49,6 +48,7 @@ export async function extractTextFromBuffer(
 
   if (ext.endsWith(".docx")) {
     try {
+      const mammoth = await import("mammoth");
       const result = await mammoth.extractRawText({ buffer });
       if (result.value && result.value.trim().length > 0) {
         return result.value;

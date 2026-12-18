@@ -1,13 +1,7 @@
-import {
-  S3Client,
-  PutObjectCommand,
-  GetObjectCommand,
-  DeleteObjectCommand,
-} from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import fs from "fs/promises";
 import path from "path";
 import crypto from "crypto";
+import type { S3Client } from "@aws-sdk/client-s3";
 
 const hasS3Config = Boolean(
   process.env.AWS_ACCESS_KEY_ID &&
@@ -15,19 +9,24 @@ const hasS3Config = Boolean(
   process.env.AWS_ENDPOINT_URL_S3
 );
 
-const s3Client = hasS3Config
-  ? new S3Client({
-      endpoint: process.env.AWS_ENDPOINT_URL_S3,
-      region: process.env.AWS_REGION || "ap-southeast-1",
-      credentials: {
-        accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
-        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
-      },
-      forcePathStyle: true,
-    })
-  : null;
+let cachedS3Client: S3Client | null = null;
 
-const BUCKET_NAME = process.env.STORAGE_BUCKET_NAME || "resume";
+async function getS3Client(): Promise<S3Client | null> {
+  if (!hasS3Config) return null;
+  if (cachedS3Client) return cachedS3Client;
+  const { S3Client: S3ClientCtor } = await import("@aws-sdk/client-s3");
+  cachedS3Client = new S3ClientCtor({
+    endpoint: process.env.AWS_ENDPOINT_URL_S3,
+    region: process.env.AWS_REGION || "ap-southeast-1",
+    credentials: {
+      accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
+      secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
+    },
+    forcePathStyle: true,
+  });
+  return cachedS3Client;
+}
+
 const LOCAL_STORAGE_DIR = path.join(process.cwd(), ".storage_temp");
 
 let cachedBucketName: string | null = null;
@@ -36,6 +35,7 @@ export async function resolveBucketName(): Promise<string> {
   if (cachedBucketName) return cachedBucketName;
 
   const envBucket = process.env.STORAGE_BUCKET_NAME || "resume";
+  const s3Client = await getS3Client();
   if (!s3Client) {
     cachedBucketName = envBucket;
     return envBucket;
@@ -83,9 +83,14 @@ export async function createPresignedUploadUrl(
   // Namespace strictly by userId (Security Requirement §4)
   const storagePath = `resumes/${userId}/${uniqueId}${extension}`;
 
+  const s3Client = await getS3Client();
   if (s3Client) {
     try {
-      const bucket = await resolveBucketName();
+      const [{ PutObjectCommand }, { getSignedUrl }, bucket] = await Promise.all([
+        import("@aws-sdk/client-s3"),
+        import("@aws-sdk/s3-request-presigner"),
+        resolveBucketName(),
+      ]);
       const command = new PutObjectCommand({
         Bucket: bucket,
         Key: storagePath,
@@ -125,9 +130,13 @@ export async function saveLocalResumeBuffer(
   await fs.writeFile(filePath, buffer);
 
   // If S3 is configured, also persist to S3 bucket from server side
+  const s3Client = await getS3Client();
   if (s3Client) {
     try {
-      const bucket = await resolveBucketName();
+      const [{ PutObjectCommand }, bucket] = await Promise.all([
+        import("@aws-sdk/client-s3"),
+        resolveBucketName(),
+      ]);
       const command = new PutObjectCommand({
         Bucket: bucket,
         Key: storagePath,
@@ -151,8 +160,12 @@ export async function getResumeFileBuffer(storagePath: string): Promise<Buffer> 
     // Not found locally, attempt S3 download if configured
   }
 
+  const s3Client = await getS3Client();
   if (s3Client) {
-    const bucket = await resolveBucketName();
+    const [{ GetObjectCommand }, bucket] = await Promise.all([
+      import("@aws-sdk/client-s3"),
+      resolveBucketName(),
+    ]);
     const command = new GetObjectCommand({
       Bucket: bucket,
       Key: storagePath,
@@ -178,9 +191,13 @@ export async function deleteResumeFile(storagePath: string): Promise<void> {
   }
 
   // 2. Delete from S3 if configured (ADR-005, ADR-013)
+  const s3Client = await getS3Client();
   if (s3Client) {
     try {
-      const bucket = await resolveBucketName();
+      const [{ DeleteObjectCommand }, bucket] = await Promise.all([
+        import("@aws-sdk/client-s3"),
+        resolveBucketName(),
+      ]);
       const command = new DeleteObjectCommand({
         Bucket: bucket,
         Key: storagePath,

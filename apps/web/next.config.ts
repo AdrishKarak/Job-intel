@@ -17,7 +17,7 @@ const nextConfig: NextConfig = {
     ],
   },
   experimental: {
-    optimizePackageImports: ["lucide-react", "@clerk/nextjs", "@tanstack/react-query"],
+    optimizePackageImports: ["lucide-react", "@clerk/nextjs", "@tanstack/react-query", "framer-motion", "@trpc/client"],
   },
   webpack: (config, { isServer }) => {
     if (isServer) {

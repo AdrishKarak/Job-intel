@@ -143,14 +143,16 @@ export default function ProfilePage() {
     syncDiscoveryMutation.mutate({});
   };
 
-  // Polling query for previewing parsed resume
+  // Polling query for previewing parsed resume (bounded to 45 polls / ~90s max)
   const { data: previewData } = trpc.profile.previewResumeUpdate.useQuery(
     { parseJobId: parseJobId! },
     {
       enabled: Boolean(parseJobId),
       refetchInterval: (query) => {
         const status = query.state.data?.status;
-        return status === "ready" || status === "failed" ? false : 1500;
+        if (status === "ready" || status === "failed") return false;
+        if (query.state.dataUpdateCount > 45) return false;
+        return 2000;
       },
     }
   );

@@ -47,8 +47,22 @@ export function redactMetadata(data?: Record<string, any>): Record<string, any> 
   return sanitized;
 }
 
+const LEVEL_RANK: Record<LogLevel, number> = {
+  info: 0,
+  warn: 1,
+  error: 2,
+};
+
+function shouldLog(level: LogLevel): boolean {
+  const configured = (process.env.LOG_LEVEL || "info").toLowerCase() as LogLevel;
+  const minRank = LEVEL_RANK[configured] ?? 0;
+  return LEVEL_RANK[level] >= minRank;
+}
+
 export const logger = {
   log(level: LogLevel, operation: string, message: string, context?: { runId?: string; userId?: string; metadata?: Record<string, any> }) {
+    if (!shouldLog(level)) return;
+
     const entry: LogEntry = {
       timestamp: new Date().toISOString(),
       level,

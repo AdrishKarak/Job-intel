@@ -52,21 +52,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[#F8F4E8] text-[#09090B] flex flex-col antialiased relative">
-      {/* Global SVG Noise Overlay at 3% opacity */}
-      <svg
+      {/* Lightweight subtle texture overlay (avoids expensive continuous feTurbulence filter rasterization) */}
+      <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-50 h-full w-full opacity-[0.03]"
-      >
-        <filter id="app-noise-filter">
-          <feTurbulence
-            type="fractalNoise"
-            baseFrequency="0.8"
-            numOctaves="4"
-            stitchTiles="stitch"
-          />
-        </filter>
-        <rect width="100%" height="100%" filter="url(#app-noise-filter)" />
-      </svg>
+        className="pointer-events-none fixed inset-0 z-50 h-full w-full opacity-[0.025]"
+        style={{
+          backgroundImage: "radial-gradient(#09090B 0.6px, transparent 0.6px)",
+          backgroundSize: "6px 6px",
+        }}
+      />
 
       {/* Unified Top Navigation Bar (same as Home page) */}
       <HomeHeader />

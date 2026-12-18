@@ -5,17 +5,19 @@ interface RateLimitRecord {
 }
 
 const rateLimitStore = new Map<string, RateLimitRecord>();
+const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
+let lastCleanupAt = Date.now();
 
-// Cleanup stale keys every 5 minutes to prevent memory leak
-setInterval(() => {
-  const now = Date.now();
+function pruneStaleRecords(now: number): void {
+  if (now - lastCleanupAt < CLEANUP_INTERVAL_MS) return;
+  lastCleanupAt = now;
   for (const [key, record] of rateLimitStore.entries()) {
     record.timestamps = record.timestamps.filter((t) => now - t < 3600_000);
     if (record.timestamps.length === 0) {
       rateLimitStore.delete(key);
     }
   }
-}, 5 * 60 * 1000);
+}
 
 /**
  * Checks and increments rate limit for a given user and endpoint (api/RATE_LIMITS.md)
@@ -30,6 +32,7 @@ export function checkRateLimit(
 
   const key = `${userId}:${endpoint}`;
   const now = Date.now();
+  pruneStaleRecords(now);
   let record = rateLimitStore.get(key);
 
   if (!record) {
@@ -55,4 +58,5 @@ export function checkRateLimit(
 
 export function resetRateLimitStore(): void {
   rateLimitStore.clear();
+  lastCleanupAt = Date.now();
 }
