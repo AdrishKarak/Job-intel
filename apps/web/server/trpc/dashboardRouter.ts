@@ -174,7 +174,18 @@ export const dashboardRouter = router({
       .sort((a, b) => b.count - a.count)
       .slice(0, 8);
 
-    // Format unified activity feed.
+    // Format unified activity feed (O(N) top-5 selection instead of sorting entire jobs array).
+    const topRecentJobs: typeof jobs = [];
+    for (const j of jobs) {
+      if (topRecentJobs.length < 5) {
+        topRecentJobs.push(j);
+        topRecentJobs.sort((a, b) => b.discoveredAt.getTime() - a.discoveredAt.getTime());
+      } else if (j.discoveredAt.getTime() > topRecentJobs[4].discoveredAt.getTime()) {
+        topRecentJobs[4] = j;
+        topRecentJobs.sort((a, b) => b.discoveredAt.getTime() - a.discoveredAt.getTime());
+      }
+    }
+
     const activityList = [
       ...statusHistory.map((h) => ({
         id: `status-${h.id}`,
@@ -185,10 +196,7 @@ export const dashboardRouter = router({
         note: h.note,
         timestamp: h.changedAt,
       })),
-      ...jobs
-        .sort((a, b) => b.discoveredAt.getTime() - a.discoveredAt.getTime())
-        .slice(0, 5)
-        .map((j) => ({
+      ...topRecentJobs.map((j) => ({
           id: `discovered-${j.id}`,
           type: "JOB_DISCOVERED" as const,
           title: j.title,

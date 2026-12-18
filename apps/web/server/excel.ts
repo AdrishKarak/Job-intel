@@ -24,7 +24,16 @@ export async function generateJobsExcel(
 ): Promise<Buffer> {
   const jobs = await db.job.findMany({
     where: { userId },
-    include: {
+    select: {
+      title: true,
+      location: true,
+      remote: true,
+      salaryMin: true,
+      salaryMax: true,
+      matchScore: true,
+      status: true,
+      applicationUrl: true,
+      discoveredAt: true,
       company: { select: { name: true } },
     },
     orderBy: { discoveredAt: "desc" },

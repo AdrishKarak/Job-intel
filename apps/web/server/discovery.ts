@@ -15,28 +15,89 @@ import { evaluateJobMatch, type CandidateFitCriteria } from "./jobFilterEngine";
 export interface DiscoverySyncResult {
   newJobsCount: number;
   updatedJobsCount: number;
+  skippedUnchangedCount: number;
+  createdJobIds: string[];
   companiesQueried: number;
   companiesFailed: { companyId: string; companyName: string; reason: string }[];
   totalMatchingInDb: number;
+  stoppedEarly: boolean;
+  budgetExhausted: boolean;
+  durationMs: number;
+  dryRun?: boolean;
+}
+
+export interface DiscoverySyncOptions {
+  companyIds?: string[];
+  limitPerCompany?: number;
+  maxCompanies?: number;
+  maxCrawlCompanies?: number;
+  maxExternalCalls?: number;
+  deadlineMs?: number;
+  includeOpenPlatforms?: boolean;
+  dryRun?: boolean;
+}
+
+interface ExistingJobSnapshot {
+  id: string;
+  title: string;
+  location: string | null;
+  remote: boolean;
+  salaryMin: number | null;
+  salaryMax: number | null;
+  applicationUrl: string;
 }
 
 const skillCache = new Map<string, string>();
+let skillCacheHydrated = false;
 
-async function getOrCreateSkillId(name: string): Promise<string> {
-  const cached = skillCache.get(name);
-  if (cached) return cached;
-  const skill = await prisma.skill.upsert({
-    where: { name },
-    update: {},
-    create: { name },
+async function hydrateSkillCache(): Promise<void> {
+  if (skillCacheHydrated && skillCache.size > 0) return;
+  const allSkills = await prisma.skill.findMany({
+    select: { id: true, name: true },
   });
-  skillCache.set(name, skill.id);
-  return skill.id;
+  for (const s of allSkills) {
+    skillCache.set(s.name, s.id);
+  }
+  skillCacheHydrated = true;
+}
+
+async function resolveSkillIds(skillNames: string[]): Promise<string[]> {
+  if (skillNames.length === 0) return [];
+  const missing: string[] = [];
+  const resolved: string[] = [];
+
+  for (const rawName of skillNames) {
+    const name = rawName.trim();
+    if (!name) continue;
+    const cached = skillCache.get(name);
+    if (cached) {
+      resolved.push(cached);
+    } else {
+      missing.push(name);
+    }
+  }
+
+  if (missing.length > 0) {
+    await prisma.skill.createMany({
+      data: missing.map((name) => ({ name })),
+      skipDuplicates: true,
+    });
+    const fetched = await prisma.skill.findMany({
+      where: { name: { in: missing } },
+      select: { id: true, name: true },
+    });
+    for (const s of fetched) {
+      skillCache.set(s.name, s.id);
+      resolved.push(s.id);
+    }
+  }
+
+  return Array.from(new Set(resolved));
 }
 
 /**
- * Persists a normalized job into PostgreSQL, updating existing postings or creating new
- * per-user records with 40-day retention (ADR-009) and append-only status history.
+ * Persists a normalized job into PostgreSQL, skipping unchanged postings with zero writes
+ * and batching JobSkill inserts.
  */
 async function persistDiscoveredJob(
   userId: string,
@@ -44,26 +105,33 @@ async function persistDiscoveredJob(
   companyName: string,
   rawJob: NormalizedJob,
   expiresAt: Date,
-  now: Date
-): Promise<"created" | "updated" | "skipped"> {
+  now: Date,
+  existingJobMap: Map<string, ExistingJobSnapshot>
+): Promise<{ status: "created" | "updated" | "skipped"; jobId?: string }> {
   try {
-    const existing = await prisma.job.findUnique({
-      where: {
-        userId_companyId_externalId: {
-          userId,
-          companyId,
-          externalId: rawJob.externalId,
-        },
-      },
-    });
+    const key = `${companyId}:${rawJob.externalId}`;
+    const existing = existingJobMap.get(key);
 
     if (existing) {
+      const normalizedLoc = rawJob.location ?? null;
+      const hasChanged =
+        existing.title !== rawJob.title ||
+        existing.location !== normalizedLoc ||
+        existing.remote !== rawJob.remote ||
+        existing.salaryMin !== (rawJob.salaryMin ?? null) ||
+        existing.salaryMax !== (rawJob.salaryMax ?? null) ||
+        existing.applicationUrl !== rawJob.applicationUrl;
+
+      if (!hasChanged) {
+        return { status: "skipped" };
+      }
+
       await prisma.job.update({
         where: { id: existing.id },
         data: {
           title: rawJob.title,
           description: rawJob.description,
-          location: rawJob.location,
+          location: normalizedLoc,
           remote: rawJob.remote,
           salaryMin: rawJob.salaryMin,
           salaryMax: rawJob.salaryMax,
@@ -71,7 +139,16 @@ async function persistDiscoveredJob(
           updatedAt: now,
         },
       });
-      return "updated";
+      existingJobMap.set(key, {
+        id: existing.id,
+        title: rawJob.title,
+        location: normalizedLoc,
+        remote: rawJob.remote,
+        salaryMin: rawJob.salaryMin ?? null,
+        salaryMax: rawJob.salaryMax ?? null,
+        applicationUrl: rawJob.applicationUrl,
+      });
+      return { status: "updated", jobId: existing.id };
     }
 
     const job = await prisma.job.create({
@@ -91,61 +168,75 @@ async function persistDiscoveredJob(
         discoveredAt: now,
         expiresAt,
       },
+      select: { id: true },
     });
 
-    // Record initial status in append-only history (AC 16.2)
-    await prisma.applicationStatusHistory.create({
-      data: {
-        userId,
-        jobId: job.id,
-        status: "DISCOVERED",
-        note: `Discovered from ${companyName} (${rawJob.source})`,
-      },
+    existingJobMap.set(key, {
+      id: job.id,
+      title: rawJob.title,
+      location: rawJob.location ?? null,
+      remote: rawJob.remote,
+      salaryMin: rawJob.salaryMin ?? null,
+      salaryMax: rawJob.salaryMax ?? null,
+      applicationUrl: rawJob.applicationUrl,
     });
 
-    // Link skills with cached lookup
-    for (const skillName of rawJob.skills) {
-      const skillId = await getOrCreateSkillId(skillName);
-      await prisma.jobSkill.upsert({
-        where: {
-          jobId_skillId: {
-            jobId: job.id,
-            skillId,
-          },
-        },
-        update: {},
-        create: {
+    // Record initial status + bulk link skills in parallel
+    const skillIds = await resolveSkillIds(rawJob.skills);
+    await Promise.all([
+      prisma.applicationStatusHistory.create({
+        data: {
+          userId,
           jobId: job.id,
-          skillId,
-          required: true,
+          status: "DISCOVERED",
+          note: `Discovered from ${companyName} (${rawJob.source})`,
         },
-      });
-    }
+      }),
+      skillIds.length > 0
+        ? prisma.jobSkill.createMany({
+            data: skillIds.map((skillId) => ({
+              jobId: job.id,
+              skillId,
+              required: true,
+            })),
+            skipDuplicates: true,
+          })
+        : Promise.resolve(),
+    ]);
 
-    return "created";
+    return { status: "created", jobId: job.id };
   } catch (err: any) {
     console.warn(`Failed to persist job ${rawJob.externalId}:`, err.message);
-    return "skipped";
+    return { status: "skipped" };
   }
 }
 
+const CRAWL_ATS_TYPES = new Set(["WELLFOUND", "CUSTOM_FIRECRAWL", "CUSTOM_PUPPETEER"]);
+
 export async function searchAndSyncJobs(
   userId: string,
-  options?: { companyIds?: string[]; limitPerCompany?: number }
+  options?: DiscoverySyncOptions
 ): Promise<DiscoverySyncResult> {
-  const [companies, profile, userSkills] = await Promise.all([
+  const startedAt = Date.now();
+  const dryRun = options?.dryRun ?? process.env.DRY_RUN === "true";
+  const maxCompanies = options?.maxCompanies ?? 18;
+  const maxCrawlCompanies = options?.maxCrawlCompanies ?? 4;
+  const maxExternalCalls = options?.maxExternalCalls ?? 25;
+  const deadlineMs = options?.deadlineMs ?? startedAt + 35_000;
+  const includeOpenPlatforms = options?.includeOpenPlatforms ?? !options?.companyIds;
+
+  const [companies, profile, userSkills, existingJobs] = await Promise.all([
     prisma.company.findMany({
       where: {
         active: true,
-        ...(options?.companyIds
-          ? { id: { in: options.companyIds } }
-          : {}),
+        ...(options?.companyIds ? { id: { in: options.companyIds } } : {}),
       },
       orderBy: [
-        // Prioritize native ATS connectors
+        // Prioritize native ATS connectors, then rotate least-recently-synced
         { atsType: "asc" },
+        { updatedAt: "asc" },
       ],
-      take: options?.companyIds ? undefined : 60,
+      take: options?.companyIds ? undefined : maxCompanies,
     }),
     prisma.candidateProfile.findUnique({
       where: { userId },
@@ -161,9 +252,58 @@ export async function searchAndSyncJobs(
     }),
     prisma.userSkill.findMany({
       where: { userId },
-      include: { skill: true },
+      select: { skill: { select: { name: true } } },
     }),
+    dryRun
+      ? Promise.resolve([])
+      : prisma.job.findMany({
+          where: { userId },
+          select: {
+            id: true,
+            companyId: true,
+            externalId: true,
+            title: true,
+            location: true,
+            remote: true,
+            salaryMin: true,
+            salaryMax: true,
+            applicationUrl: true,
+          },
+        }),
   ]);
+
+  if (dryRun) {
+    return {
+      newJobsCount: 0,
+      updatedJobsCount: 0,
+      skippedUnchangedCount: 0,
+      createdJobIds: [],
+      companiesQueried: companies.length,
+      companiesFailed: [],
+      totalMatchingInDb: 0,
+      stoppedEarly: false,
+      budgetExhausted: false,
+      durationMs: Date.now() - startedAt,
+      dryRun: true,
+    };
+  }
+
+  await hydrateSkillCache();
+
+  const existingJobMap = new Map<string, ExistingJobSnapshot>();
+  for (const j of existingJobs) {
+    if (j.externalId) {
+      existingJobMap.set(`${j.companyId}:${j.externalId}`, {
+        id: j.id,
+        title: j.title,
+        location: j.location,
+        remote: j.remote,
+        salaryMin: j.salaryMin,
+        salaryMax: j.salaryMax,
+        applicationUrl: j.applicationUrl,
+      });
+    }
+  }
 
   const fitCriteria: CandidateFitCriteria = {
     experienceYears: profile?.experienceYears,
@@ -178,19 +318,52 @@ export async function searchAndSyncJobs(
 
   let newJobsCount = 0;
   let updatedJobsCount = 0;
+  let skippedUnchangedCount = 0;
+  const createdJobIds: string[] = [];
   const companiesFailed: { companyId: string; companyName: string; reason: string }[] = [];
+  const queriedCompanyIds: string[] = [];
+  const queriedCompanyNames = new Set<string>();
 
-  // Batch process companies with concurrency of 8 to ensure fast, non-blocking discovery
-  const BATCH_SIZE = 8;
+  let externalCallsUsed = 0;
+  let crawlCompaniesUsed = 0;
+  let stoppedEarly = false;
+  let budgetExhausted = false;
+
+  // Bounded batch concurrency of 5 to keep CPU and Neon connections predictable
+  const BATCH_SIZE = 5;
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + 40 * 24 * 60 * 60 * 1000); // 40-day retention (ADR-009)
+  const expiresAt = new Date(now.getTime() + 40 * 24 * 60 * 60 * 1000);
 
   for (let i = 0; i < companies.length; i += BATCH_SIZE) {
+    if (Date.now() >= deadlineMs) {
+      stoppedEarly = true;
+      break;
+    }
+    if (externalCallsUsed >= maxExternalCalls) {
+      budgetExhausted = true;
+      break;
+    }
+
     const batch = companies.slice(i, i + BATCH_SIZE);
     const batchPromises = batch.map(async (company) => {
       if (!company.atsIdentifier) {
         return;
       }
+
+      if (CRAWL_ATS_TYPES.has(company.atsType)) {
+        if (!options?.companyIds && crawlCompaniesUsed >= maxCrawlCompanies) {
+          return;
+        }
+        crawlCompaniesUsed++;
+      }
+
+      if (externalCallsUsed >= maxExternalCalls) {
+        budgetExhausted = true;
+        return;
+      }
+      externalCallsUsed++;
+      queriedCompanyIds.push(company.id);
+      queriedCompanyNames.add(company.name);
 
       let normalizedJobs: NormalizedJob[] = [];
 
@@ -249,77 +422,117 @@ export async function searchAndSyncJobs(
       }
 
       for (const rawJob of normalizedJobs) {
+        if (Date.now() >= deadlineMs) {
+          stoppedEarly = true;
+          break;
+        }
         // 3-Stage Deterministic Fit: Experience -> Location -> Position & Skills
         const fitEvaluation = evaluateJobMatch(rawJob, fitCriteria);
         if (!fitEvaluation.passed) {
           continue;
         }
 
-        const status = await persistDiscoveredJob(
+        const res = await persistDiscoveredJob(
           userId,
           company.id,
           company.name,
           rawJob,
           expiresAt,
-          now
+          now,
+          existingJobMap
         );
-        if (status === "created") newJobsCount++;
-        else if (status === "updated") updatedJobsCount++;
+        if (res.status === "created") {
+          newJobsCount++;
+          if (res.jobId) createdJobIds.push(res.jobId);
+        } else if (res.status === "updated") {
+          updatedJobsCount++;
+        } else {
+          skippedUnchangedCount++;
+        }
       }
     });
 
     await Promise.allSettled(batchPromises);
   }
 
-  // ── Open Platforms Discovery (Workday, Greenhouse, Lever, Ashby, Remotive, Arbeitnow) ──
-  // Discovers matching engineering jobs across open platforms not restricted to catalog companies
-  if (!options?.companyIds) {
+  // Rotate queried companies by bumping updatedAt in one batch query
+  if (queriedCompanyIds.length > 0 && !options?.companyIds) {
+    await prisma.company
+      .updateMany({
+        where: { id: { in: queriedCompanyIds } },
+        data: { updatedAt: now },
+      })
+      .catch(() => {});
+  }
+
+  // ── Open Platforms Discovery (guarded by time & budget) ──
+  if (includeOpenPlatforms && Date.now() < deadlineMs && externalCallsUsed < maxExternalCalls) {
     try {
+      externalCallsUsed += 2;
       const openJobs = await fetchOpenPlatformJobs({
         roles: fitCriteria.preferredRoles,
         locations: fitCriteria.preferredLocations,
-        limitPerSource: 25,
+        limitPerSource: 20,
+        skipCompanies: queriedCompanyNames,
       });
 
-      const now = new Date();
-      const expiresAt = new Date(now.getTime() + 40 * 24 * 60 * 60 * 1000);
+      const companyIdByName = new Map<string, string>();
+      for (const c of companies) {
+        companyIdByName.set(c.name, c.id);
+      }
 
       for (const rawJob of openJobs) {
+        if (Date.now() >= deadlineMs) {
+          stoppedEarly = true;
+          break;
+        }
         const fitEvaluation = evaluateJobMatch(rawJob, fitCriteria);
         if (!fitEvaluation.passed) {
           continue;
         }
 
-        let atsType: "GREENHOUSE" | "LEVER" | "ASHBY" | "WORKDAY" | "SMARTRECRUITERS" | "WORKABLE" | "CUSTOM_FIRECRAWL" = "CUSTOM_FIRECRAWL";
-        if (rawJob.source === "WORKDAY") atsType = "WORKDAY";
-        else if (rawJob.source === "GREENHOUSE") atsType = "GREENHOUSE";
-        else if (rawJob.source === "LEVER") atsType = "LEVER";
-        else if (rawJob.source === "ASHBY") atsType = "ASHBY";
-        else if (rawJob.source === "SMARTRECRUITERS") atsType = "SMARTRECRUITERS";
-        else if (rawJob.source === "WORKABLE") atsType = "WORKABLE";
+        let companyId = companyIdByName.get(rawJob.companyName);
+        if (!companyId) {
+          let atsType: "GREENHOUSE" | "LEVER" | "ASHBY" | "WORKDAY" | "SMARTRECRUITERS" | "WORKABLE" | "CUSTOM_FIRECRAWL" = "CUSTOM_FIRECRAWL";
+          if (rawJob.source === "WORKDAY") atsType = "WORKDAY";
+          else if (rawJob.source === "GREENHOUSE") atsType = "GREENHOUSE";
+          else if (rawJob.source === "LEVER") atsType = "LEVER";
+          else if (rawJob.source === "ASHBY") atsType = "ASHBY";
+          else if (rawJob.source === "SMARTRECRUITERS") atsType = "SMARTRECRUITERS";
+          else if (rawJob.source === "WORKABLE") atsType = "WORKABLE";
 
-        // Dynamically find or upsert company record
-        const company = await prisma.company.upsert({
-          where: { name: rawJob.companyName },
-          update: {},
-          create: {
-            name: rawJob.companyName,
-            atsType,
-            careerPageUrl: rawJob.applicationUrl,
-            active: true,
-          },
-        });
+          const company = await prisma.company.upsert({
+            where: { name: rawJob.companyName },
+            update: {},
+            create: {
+              name: rawJob.companyName,
+              atsType,
+              careerPageUrl: rawJob.applicationUrl,
+              active: true,
+            },
+            select: { id: true },
+          });
+          companyId = company.id;
+          companyIdByName.set(rawJob.companyName, companyId);
+        }
 
-        const status = await persistDiscoveredJob(
+        const res = await persistDiscoveredJob(
           userId,
-          company.id,
-          company.name,
+          companyId,
+          rawJob.companyName,
           rawJob,
           expiresAt,
-          now
+          now,
+          existingJobMap
         );
-        if (status === "created") newJobsCount++;
-        else if (status === "updated") updatedJobsCount++;
+        if (res.status === "created") {
+          newJobsCount++;
+          if (res.jobId) createdJobIds.push(res.jobId);
+        } else if (res.status === "updated") {
+          updatedJobsCount++;
+        } else {
+          skippedUnchangedCount++;
+        }
       }
     } catch (err: any) {
       console.warn("Open platform discovery error:", err.message);
@@ -333,8 +546,13 @@ export async function searchAndSyncJobs(
   return {
     newJobsCount,
     updatedJobsCount,
-    companiesQueried: companies.length,
+    skippedUnchangedCount,
+    createdJobIds,
+    companiesQueried: queriedCompanyIds.length,
     companiesFailed,
     totalMatchingInDb,
+    stoppedEarly,
+    budgetExhausted,
+    durationMs: Date.now() - startedAt,
   };
 }

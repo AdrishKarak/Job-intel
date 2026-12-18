@@ -116,11 +116,28 @@ export function resolveCandidateExperienceYears(criteria: CandidateFitCriteria):
   return 3; // sensible default mid-level if completely unspecified
 }
 
+// Cache compiled skill regexes across jobs instead of compiling per-skill per-job
+const skillRegexCache = new Map<string, RegExp>();
+
+function getSkillRegex(skillLower: string): RegExp {
+  let rx = skillRegexCache.get(skillLower);
+  if (!rx) {
+    const escaped = skillLower.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    rx = new RegExp(`\\b${escaped}(?![a-zA-Z0-9_+#])`, "i");
+    if (skillRegexCache.size > 500) {
+      skillRegexCache.clear();
+    }
+    skillRegexCache.set(skillLower, rx);
+  }
+  return rx;
+}
+
 /**
  * Extracts minimum required years of experience from job title & description
  */
 export function extractJobMinYears(title: string, description?: string | null): number | null {
-  const text = `${title} ${description || ""}`;
+  const descSample = description ? (description.length > 3000 ? description.slice(0, 3000) : description) : "";
+  const text = `${title} ${descSample}`;
 
   // Patterns like "5+ years of experience", "minimum 3 years", "at least 4 yrs", "3-5 years experience"
   const patterns = [
@@ -514,19 +531,28 @@ export function filterPositionAndSkillsWise(
   // 3. Technical Skill Match
   if (userSkills.length > 0) {
     const jobSkills = (job.skills || []).map((s) => s.toLowerCase().trim());
+    const userSkillSet = new Set(userSkills);
 
-    // Check direct job skills overlap
-    const skillOverlapCount = jobSkills.filter((js) => userSkills.includes(js)).length;
+    // Check direct job skills overlap via Set O(1) lookup
+    let skillOverlapCount = 0;
+    for (const js of jobSkills) {
+      if (userSkillSet.has(js)) {
+        skillOverlapCount++;
+        break;
+      }
+    }
 
-    // Also check if candidate skills appear in job title or description
+    // Only scan description text if explicit jobSkills didn't already match
     let textSkillMatchCount = 0;
-    for (const skill of userSkills) {
-      if (skill.length >= 2) {
-        const escaped = skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const rx = new RegExp(`\\b${escaped}(?![a-zA-Z0-9_+#])`, "i");
-        if (rx.test(title) || rx.test(desc)) {
-          textSkillMatchCount++;
-          if (textSkillMatchCount >= 2) break;
+    if (skillOverlapCount === 0) {
+      const descSample = desc.length > 4000 ? desc.slice(0, 4000) : desc;
+      for (const skill of userSkills) {
+        if (skill.length >= 2) {
+          const rx = getSkillRegex(skill);
+          if (rx.test(title) || rx.test(descSample)) {
+            textSkillMatchCount++;
+            if (textSkillMatchCount >= 2) break;
+          }
         }
       }
     }

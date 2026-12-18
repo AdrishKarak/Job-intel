@@ -225,6 +225,18 @@ export function generateGroundedExplanation(
   return `Moderate fit (${matchScore}%). ${missingText}`;
 }
 
+const explanationCache = new Map<string, string>();
+const MAX_EXPLANATION_CACHE = 300;
+
+function getExplanationCacheKey(
+  matchScore: number,
+  matchedSkills: string[],
+  missingSkills: string[],
+  jobTitle?: string
+): string {
+  return `${matchScore}|${jobTitle || ""}|${matchedSkills.slice(0, 6).join(",")}|${missingSkills.slice(0, 4).join(",")}`;
+}
+
 /**
  * Generates an LLM-powered match explanation with strict guardrails (AGENT_PROMPTS.md §2, GUARDRAILS.md §1 & §2)
  */
@@ -235,6 +247,17 @@ export async function generateAIExplanation(
   jobTitle?: string,
   companyName?: string
 ): Promise<string> {
+  // Cost/CPU guard: low-scoring matches use instant grounded template without LLM roundtrip
+  if (matchScore < 55) {
+    return generateGroundedExplanation(matchScore, matchedSkills, missingSkills);
+  }
+
+  const cacheKey = getExplanationCacheKey(matchScore, matchedSkills, missingSkills, jobTitle);
+  const cached = explanationCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   const hasGemini = geminiKeyPool.size > 0;
   const hasGroq = groqKeyPool.size > 0;
 
@@ -243,22 +266,29 @@ export async function generateAIExplanation(
   }
 
   // Guardrail §1: injection defense with explicit fencing and instruction reinforcement
-  const prompt = `Given the following computed match data, write a 2-3 sentence explanation for the candidate.
-Do not state anything that contradicts the data below — every claim must be traceable to a listed matched skill, missing skill, or the score itself.
+  const prompt = `Given the computed match data, write 2 concise sentences for the candidate using ONLY the facts below.
 
 Position: ${jobTitle || "Job opening"} at ${companyName || "Company"}
-Match score: ${matchScore}%
-Matched skills: ${matchedSkills.length > 0 ? matchedSkills.join(", ") : "None explicitly tagged"}
-Missing skills: ${missingSkills.length > 0 ? missingSkills.join(", ") : "None missing"}
+Score: ${matchScore}%
+Matched: ${matchedSkills.length > 0 ? matchedSkills.slice(0, 6).join(", ") : "None tagged"}
+Missing: ${missingSkills.length > 0 ? missingSkills.slice(0, 4).join(", ") : "None"}
 
-Write in a direct, encouraging-but-honest tone. If there are missing skills, mention the single most impactful one. Do not fabricate or infer any skills outside the lists provided.`;
+Mention the single most impactful missing skill if any. Do not invent skills.`;
 
   try {
     let result = "";
     if (hasGemini) {
-      result = await generateTextWithGemini(prompt, { temperature: 0.2 });
+      result = await generateTextWithGemini(prompt, {
+        temperature: 0.2,
+        maxOutputTokens: 160,
+        timeoutMs: 10_000,
+      });
     } else if (hasGroq) {
-      result = await generateTextWithGroq(prompt, { temperature: 0.2 });
+      result = await generateTextWithGroq(prompt, {
+        temperature: 0.2,
+        maxTokens: 160,
+        timeoutMs: 10_000,
+      });
     }
 
     const trimmed = result.trim();
@@ -266,6 +296,11 @@ Write in a direct, encouraging-but-honest tone. If there are missing skills, men
       return generateGroundedExplanation(matchScore, matchedSkills, missingSkills);
     }
 
+    if (explanationCache.size >= MAX_EXPLANATION_CACHE) {
+      const oldest = explanationCache.keys().next().value;
+      if (oldest !== undefined) explanationCache.delete(oldest);
+    }
+    explanationCache.set(cacheKey, trimmed);
     return trimmed;
   } catch {
     // Graceful fallback to rule-based grounded explanation (Guardrails §2)
@@ -273,25 +308,85 @@ Write in a direct, encouraging-but-honest tone. If there are missing skills, men
   }
 }
 
+export interface ScoreJobsOptions {
+  force?: boolean;
+  maxJobs?: number;
+  maxLlmCalls?: number;
+  maxEmbeddingCalls?: number;
+  deadlineMs?: number;
+  skipAiExplanation?: boolean;
+  dryRun?: boolean;
+}
+
 /**
- * Scores a batch of jobs for a user using rule-based fit + pgvector embeddings (ADR-003, ADR-010)
+ * Scores a batch of jobs for a user using rule-based fit + pgvector embeddings (ADR-003, ADR-010).
+ * Only processes unscored jobs by default when jobIds is omitted, with budget & time guards.
  */
 export async function scoreJobsForUser(
   userId: string,
-  jobIds?: string[]
+  jobIds?: string[],
+  options?: ScoreJobsOptions
 ): Promise<{
   scored: ScoredJobOutput[];
   failed: { jobId: string; reason: string }[];
+  stoppedEarly?: boolean;
 }> {
-  // 1. Load candidate profile and skills
-  const profile = await prisma.candidateProfile.findUnique({
-    where: { userId },
-  });
+  const dryRun = options?.dryRun ?? process.env.DRY_RUN === "true";
+  if (dryRun) {
+    return { scored: [], failed: [], stoppedEarly: false };
+  }
 
-  const userSkills = await prisma.userSkill.findMany({
-    where: { userId },
-    include: { skill: true },
-  });
+  const maxJobs = options?.maxJobs ?? (jobIds && jobIds.length > 0 ? jobIds.length : 25);
+  const maxLlmCalls = options?.maxLlmCalls ?? 8;
+  const maxEmbeddingCalls = options?.maxEmbeddingCalls ?? 20;
+  const deadlineMs = options?.deadlineMs ?? Date.now() + 35_000;
+
+  const where: any = { userId };
+  if (jobIds && jobIds.length > 0) {
+    where.id = { in: jobIds };
+  } else if (!options?.force) {
+    // Critical fix: never re-score already scored jobs on scheduled sync runs
+    where.matchScore = null;
+  }
+
+  // 1. Load candidate profile, skills, and target jobs in parallel
+  const [profile, userSkills, jobs] = await Promise.all([
+    prisma.candidateProfile.findUnique({
+      where: { userId },
+      select: {
+        preferredRoles: true,
+        preferredLocations: true,
+        minSalary: true,
+        remotePreference: true,
+        professionalSummary: true,
+      },
+    }),
+    prisma.userSkill.findMany({
+      where: { userId },
+      select: { skill: { select: { name: true } } },
+    }),
+    prisma.job.findMany({
+      where,
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        location: true,
+        remote: true,
+        salaryMin: true,
+        salaryMax: true,
+        jobSkills: {
+          select: { skill: { select: { name: true } } },
+        },
+      },
+      orderBy: { discoveredAt: "desc" },
+      take: maxJobs,
+    }),
+  ]);
+
+  if (jobs.length === 0) {
+    return { scored: [], failed: [], stoppedEarly: false };
+  }
 
   const candidateSkills = userSkills.map((us) => us.skill.name);
   const candidateProfileInput: JobMatchingProfileInput = {
@@ -303,7 +398,7 @@ export async function scoreJobsForUser(
     professionalSummary: profile?.professionalSummary,
   };
 
-  // Generate candidate profile embedding if needed
+  // Generate candidate profile embedding once (cached by text in @repo/ai-clients)
   const profileText = [
     candidateProfileInput.preferredRoles.join(" "),
     candidateSkills.join(" "),
@@ -314,113 +409,128 @@ export async function scoreJobsForUser(
 
   const candidateEmbedding = await getEmbedding(profileText || "Software Engineer");
 
-  // 2. Load target jobs
-  const where: any = { userId };
-  if (jobIds && jobIds.length > 0) {
-    where.id = { in: jobIds };
-  }
-
-  const jobs = await prisma.job.findMany({
-    where,
-    include: {
-      jobSkills: {
-        include: { skill: true },
-      },
-    },
-  });
-
   const scored: ScoredJobOutput[] = [];
   const failed: { jobId: string; reason: string }[] = [];
+  let llmCallsUsed = 0;
+  let embeddingCallsUsed = 0;
+  let stoppedEarly = false;
 
-  for (const job of jobs) {
+  // Bounded concurrency of 4 jobs at a time
+  const BATCH_SIZE = 4;
+  for (let i = 0; i < jobs.length; i += BATCH_SIZE) {
+    if (Date.now() >= deadlineMs) {
+      stoppedEarly = true;
+      break;
+    }
+
+    const batch = jobs.slice(i, i + BATCH_SIZE);
+    await Promise.all(
+      batch.map(async (job) => {
+        try {
+          const jobSkillsList = job.jobSkills.map((js) => js.skill.name);
+
+          // A. Rule-based scoring signals
+          const { matchedSkills, missingSkills, score: skillFitScore } = calculateSkillFit(
+            candidateSkills,
+            jobSkillsList
+          );
+          const roleFitScore = calculateRoleFit(
+            candidateProfileInput.preferredRoles,
+            job.title
+          );
+          const locationFitScore = calculateLocationFit(
+            candidateProfileInput.remotePreference,
+            candidateProfileInput.preferredLocations,
+            job.location,
+            job.remote
+          );
+          const salaryFitScore = calculateSalaryFit(
+            candidateProfileInput.minSalary,
+            job.salaryMin,
+            job.salaryMax
+          );
+
+          const ruleScore =
+            skillFitScore * 0.5 +
+            roleFitScore * 0.2 +
+            locationFitScore * 0.15 +
+            salaryFitScore * 0.15;
+
+          // B. Semantic similarity refining signal (budget-guarded)
+          let semanticScore = ruleScore;
+          if (embeddingCallsUsed < maxEmbeddingCalls && Date.now() < deadlineMs) {
+            embeddingCallsUsed++;
+            try {
+              const jobText = `${job.title} ${job.description.slice(0, 1500)}`;
+              const jobEmbedding = await getEmbedding(jobText);
+              const sim = cosineSimilarity(candidateEmbedding, jobEmbedding);
+              semanticScore = Math.round(sim * 100);
+            } catch (embErr) {
+              console.warn(`Semantic similarity calculation failed for job ${job.id}:`, embErr);
+            }
+          }
+
+          // C. Composite final score (0–100)
+          const finalScore = Math.max(
+            0,
+            Math.min(100, Math.round(ruleScore * 0.7 + semanticScore * 0.3))
+          );
+
+          let aiExplanation: string;
+          if (
+            options?.skipAiExplanation ||
+            finalScore < 55 ||
+            llmCallsUsed >= maxLlmCalls ||
+            Date.now() >= deadlineMs
+          ) {
+            aiExplanation = generateGroundedExplanation(finalScore, matchedSkills, missingSkills);
+          } else {
+            llmCallsUsed++;
+            aiExplanation = await generateAIExplanation(
+              finalScore,
+              matchedSkills,
+              missingSkills,
+              job.title
+            );
+          }
+
+          // D. Persist to DB
+          await prisma.job.update({
+            where: { id: job.id },
+            data: {
+              matchScore: finalScore,
+              matchedSkills,
+              missingSkills,
+              aiExplanation,
+            },
+          });
+
+          scored.push({
+            jobId: job.id,
+            matchScore: finalScore,
+            matchedSkills,
+            missingSkills,
+            aiExplanation,
+          });
+        } catch (err: any) {
+          console.error(`Failed to score job ${job.id}:`, err);
+          failed.push({
+            jobId: job.id,
+            reason: err.message || "Scoring calculation failed",
+          });
+        }
+      })
+    );
+  }
+
+  // E. Only re-compute SkillGapRecommendation records if jobs were actually scored
+  if (scored.length > 0) {
     try {
-      const jobSkillsList = job.jobSkills.map((js) => js.skill.name);
-
-      // A. Rule-based scoring signals
-      const { matchedSkills, missingSkills, score: skillFitScore } = calculateSkillFit(
-        candidateSkills,
-        jobSkillsList
-      );
-      const roleFitScore = calculateRoleFit(
-        candidateProfileInput.preferredRoles,
-        job.title
-      );
-      const locationFitScore = calculateLocationFit(
-        candidateProfileInput.remotePreference,
-        candidateProfileInput.preferredLocations,
-        job.location,
-        job.remote
-      );
-      const salaryFitScore = calculateSalaryFit(
-        candidateProfileInput.minSalary,
-        job.salaryMin,
-        job.salaryMax
-      );
-
-      // Weighted rule-based score
-      const ruleScore =
-        skillFitScore * 0.5 +
-        roleFitScore * 0.2 +
-        locationFitScore * 0.15 +
-        salaryFitScore * 0.15;
-
-      // B. Semantic similarity refining signal (ADR-003, ADR-010)
-      let semanticScore = ruleScore; // default fallback
-      try {
-        const jobText = `${job.title} ${job.description.slice(0, 2000)}`;
-        const jobEmbedding = await getEmbedding(jobText);
-        const sim = cosineSimilarity(candidateEmbedding, jobEmbedding);
-        semanticScore = Math.round(sim * 100);
-      } catch (embErr) {
-        console.warn(`Semantic similarity calculation failed for job ${job.id}:`, embErr);
-      }
-
-      // C. Composite final score (0–100)
-      const finalScore = Math.max(
-        0,
-        Math.min(100, Math.round(ruleScore * 0.7 + semanticScore * 0.3))
-      );
-
-      const aiExplanation = await generateAIExplanation(
-        finalScore,
-        matchedSkills,
-        missingSkills,
-        job.title
-      );
-
-      // D. Persist to DB
-      await prisma.job.update({
-        where: { id: job.id },
-        data: {
-          matchScore: finalScore,
-          matchedSkills,
-          missingSkills,
-          aiExplanation,
-        },
-      });
-
-      scored.push({
-        jobId: job.id,
-        matchScore: finalScore,
-        matchedSkills,
-        missingSkills,
-        aiExplanation,
-      });
-    } catch (err: any) {
-      console.error(`Failed to score job ${job.id}:`, err);
-      failed.push({
-        jobId: job.id,
-        reason: err.message || "Scoring calculation failed",
-      });
+      await computeSkillGapsForUser(userId);
+    } catch (gapErr) {
+      console.warn(`Failed to update skill gap recommendations for user ${userId}:`, gapErr);
     }
   }
 
-  // E. Automatically re-compute and persist SkillGapRecommendation records (AC 19.1)
-  try {
-    await computeSkillGapsForUser(userId);
-  } catch (gapErr) {
-    console.warn(`Failed to update skill gap recommendations for user ${userId}:`, gapErr);
-  }
-
-  return { scored, failed };
+  return { scored, failed, stoppedEarly };
 }

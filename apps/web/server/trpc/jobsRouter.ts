@@ -406,7 +406,9 @@ export const jobsRouter = router({
       const runId = createRunId();
       logger.info("jobs.scoreAll", "Starting batch job scoring", { runId, userId: ctx.userId });
 
-      const result = await scoreJobsForUser(ctx.userId, input?.jobIds);
+      const result = await scoreJobsForUser(ctx.userId, input?.jobIds, {
+        maxJobs: input?.jobIds?.length ? input.jobIds.length : 25,
+      });
 
       logger.info("jobs.scoreAll", "Finished batch job scoring", {
         runId,
@@ -447,8 +449,15 @@ export const jobsRouter = router({
           userId: ctx.userId,
           status: "DISCOVERED",
         },
-        include: {
-          jobSkills: { include: { skill: true } },
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          location: true,
+          remote: true,
+          jobSkills: {
+            select: { skill: { select: { name: true } } },
+          },
         },
       }),
       ctx.prisma.candidateProfile.findUnique({

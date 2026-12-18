@@ -57,22 +57,43 @@ export async function computeSkillGapsForUser(
 
   // 4. Persist to SkillGapRecommendation table (clean replace for user)
   if (db.$transaction) {
-    await db.$transaction([
-      db.skillGapRecommendation.deleteMany({
-        where: { userId },
-      }),
-      ...recommendations.map((rec) =>
-        db.skillGapRecommendation.create({
-          data: {
-            userId,
-            skillName: rec.skillName,
-            frequency: rec.frequency,
-            trendScore: rec.trendScore,
-            estimatedLift: rec.estimatedLift,
-          },
-        })
-      ),
-    ]);
+    if (typeof db.skillGapRecommendation?.createMany === "function") {
+      await db.$transaction([
+        db.skillGapRecommendation.deleteMany({
+          where: { userId },
+        }),
+        ...(recommendations.length > 0
+          ? [
+              db.skillGapRecommendation.createMany({
+                data: recommendations.map((rec) => ({
+                  userId,
+                  skillName: rec.skillName,
+                  frequency: rec.frequency,
+                  trendScore: rec.trendScore,
+                  estimatedLift: rec.estimatedLift,
+                })),
+              }),
+            ]
+          : []),
+      ]);
+    } else {
+      await db.$transaction([
+        db.skillGapRecommendation.deleteMany({
+          where: { userId },
+        }),
+        ...recommendations.map((rec) =>
+          db.skillGapRecommendation.create({
+            data: {
+              userId,
+              skillName: rec.skillName,
+              frequency: rec.frequency,
+              trendScore: rec.trendScore,
+              estimatedLift: rec.estimatedLift,
+            },
+          })
+        ),
+      ]);
+    }
   }
 
   return recommendations;

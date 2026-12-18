@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { router, protectedProcedure } from "./trpc";
 import { generateDailyReport } from "@/server/reporting";
-import { generateJobsExcel } from "@/server/excel";
 import { checkRateLimit } from "@/server/rateLimit";
 import { logger, createRunId } from "@/server/logger";
 
@@ -42,6 +41,7 @@ export const reportsRouter = router({
     const runId = createRunId();
     logger.info("reports.exportExcel", "Exporting jobs to Excel", { runId, userId: ctx.userId });
 
+    const { generateJobsExcel } = await import("@/server/excel");
     const buffer = await generateJobsExcel(ctx.userId, ctx.prisma);
     const base64 = buffer.toString("base64");
     const dateStr = new Date().toISOString().split("T")[0];
