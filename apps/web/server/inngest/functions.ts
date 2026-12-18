@@ -6,6 +6,29 @@ import { scoreJobsForUser } from "../matching";
 import { logger } from "../logger";
 import { sendEmail } from "../email";
 
+// Default once-daily sync at 17:00 UTC (10:30 PM IST), 2h before daily report at 19:00 UTC
+export const DEFAULT_JOB_SYNC_CRON = "0 17 * * *";
+export const JOB_SYNC_CRON = process.env.JOB_SYNC_CRON?.trim() || DEFAULT_JOB_SYNC_CRON;
+
+/**
+ * Kill switch for background job sync (defaults to enabled unless JOB_SYNC_ENABLED="false").
+ */
+export function isJobSyncEnabled(): boolean {
+  return process.env.JOB_SYNC_ENABLED !== "false";
+}
+
+function safeOnFailureLog(operation: string, message: string, error: unknown, runId?: string) {
+  try {
+    const errMsg = error instanceof Error ? error.message : String(error ?? "Unknown error");
+    logger.error(operation, message, {
+      runId: runId || "cron_failure",
+      metadata: { error: errMsg },
+    });
+  } catch {
+    // Never throw from a failure handler so Inngest cannot trigger recursive failure events
+  }
+}
+
 /**
  * 7:00 PM UTC Daily Trigger for Email Intelligence Report (cron: "0 19 * * *", AC 25.1)
  * 7:00 PM UTC = 12:30 AM IST (India Standard Time).
@@ -13,12 +36,15 @@ import { sendEmail } from "../email";
 export const dailyReportCron = inngest.createFunction(
   {
     id: "daily-job-report-trigger",
+    retries: 1,
     triggers: [{ cron: "0 19 * * *" }],
     onFailure: async ({ error, event }: any) => {
-      logger.error("inngest.dailyReportCron.onFailure", "Daily report cron execution failed", {
-        runId: event?.data?.run_id || "cron_failure",
-        metadata: { error: error.message, stack: error.stack },
-      });
+      safeOnFailureLog(
+        "inngest.dailyReportCron.onFailure",
+        "Daily report cron execution failed",
+        error,
+        event?.data?.run_id
+      );
     },
   },
   async ({ step }: any) => {
@@ -60,15 +86,23 @@ export const dailyReportCron = inngest.createFunction(
 export const syncDiscoveryCron = inngest.createFunction(
   {
     id: "periodic-job-sync",
-    triggers: [{ cron: "0 */6 * * *" }], // Run every 6 hours
+    retries: 0, // Do not retry timed-out/failed syncs; wait for next scheduled run
+    triggers: [{ cron: JOB_SYNC_CRON }],
     onFailure: async ({ error, event }: any) => {
-      logger.error("inngest.syncDiscoveryCron.onFailure", "Periodic sync cron execution failed", {
-        runId: event?.data?.run_id || "sync_failure",
-        metadata: { error: error.message },
-      });
+      safeOnFailureLog(
+        "inngest.syncDiscoveryCron.onFailure",
+        "Periodic sync cron execution failed",
+        error,
+        event?.data?.run_id || "sync_failure"
+      );
     },
   },
   async ({ step }: any) => {
+    // Kill switch: exit immediately with near-zero CPU and zero DB queries when disabled
+    if (!isJobSyncEnabled()) {
+      return { skipped: true, reason: "JOB_SYNC_ENABLED=false" };
+    }
+
     const users = await step.run("load-users-for-sync", async () => {
       return prisma.user.findMany({
         select: { id: true },
@@ -106,11 +140,15 @@ export const syncDiscoveryCron = inngest.createFunction(
 export const dailyHealthSummaryCron = inngest.createFunction(
   {
     id: "daily-health-summary",
+    retries: 1,
     triggers: [{ cron: "0 8 * * *" }], // Daily at 8:00 AM UTC
-    onFailure: async ({ error }: any) => {
-      logger.error("inngest.dailyHealthSummaryCron.onFailure", "Health summary cron failed", {
-        metadata: { error: error.message },
-      });
+    onFailure: async ({ error, event }: any) => {
+      safeOnFailureLog(
+        "inngest.dailyHealthSummaryCron.onFailure",
+        "Health summary cron failed",
+        error,
+        event?.data?.run_id
+      );
     },
   },
   async ({ step }: any) => {
