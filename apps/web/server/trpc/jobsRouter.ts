@@ -5,7 +5,7 @@ import {
   JobFiltersSchema,
   UpdateJobStatusInputSchema,
 } from "@repo/shared-types";
-import { searchAndSyncJobs } from "@/server/discovery";
+import { searchAndSyncJobs, JOB_RETENTION_DAYS } from "@/server/discovery";
 import { scoreJobsForUser } from "@/server/matching";
 import { checkRateLimit } from "@/server/rateLimit";
 import { logger, createRunId } from "@/server/logger";
@@ -422,13 +422,18 @@ export const jobsRouter = router({
       };
     }),
 
-  // 6. Cleanup expired jobs older than expiresAt (AC 18.1, ADR-009)
+  // 6. Cleanup expired DISCOVERED jobs older than 15 days (or past expiresAt) while preserving tracked applications
   cleanupExpired: protectedProcedure.mutation(async ({ ctx }) => {
     const now = new Date();
+    const cutoff = new Date(now.getTime() - JOB_RETENTION_DAYS * 24 * 60 * 60 * 1000);
     const result = await ctx.prisma.job.deleteMany({
       where: {
         userId: ctx.userId,
-        expiresAt: { lte: now },
+        status: "DISCOVERED",
+        OR: [
+          { expiresAt: { lte: now } },
+          { discoveredAt: { lte: cutoff } },
+        ],
       },
     });
 

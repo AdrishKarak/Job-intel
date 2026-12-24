@@ -212,6 +212,7 @@ async function persistDiscoveredJob(
   }
 }
 
+export const JOB_RETENTION_DAYS = 15;
 const CRAWL_ATS_TYPES_LIST = ["WELLFOUND", "CUSTOM_FIRECRAWL", "CUSTOM_PUPPETEER"] as const;
 const CRAWL_ATS_TYPES = new Set<string>(CRAWL_ATS_TYPES_LIST);
 
@@ -369,7 +370,7 @@ export async function searchAndSyncJobs(
   // Bounded batch concurrency of 5 to keep CPU and Neon connections predictable
   const BATCH_SIZE = 5;
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + 40 * 24 * 60 * 60 * 1000);
+  const expiresAt = new Date(now.getTime() + JOB_RETENTION_DAYS * 24 * 60 * 60 * 1000);
 
   for (let i = 0; i < companies.length; i += BATCH_SIZE) {
     if (Date.now() >= deadlineMs) {

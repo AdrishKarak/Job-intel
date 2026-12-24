@@ -43,7 +43,7 @@ async function main() {
       // Normalize & store up to 5 jobs per company
       const sample = jobs.slice(0, 5);
       const now = new Date();
-      const expiresAt = new Date(now.getTime() + 40 * 24 * 60 * 60 * 1000);
+      const expiresAt = new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000);
 
       for (const raw of sample) {
         const job = await prisma.job.upsert({

@@ -34,7 +34,17 @@ describe("jobsRouter Integration & Per-User Isolation", () => {
       }),
       deleteMany: vi.fn(async ({ where }) => {
         const before = mockJobs.length;
-        if (where.expiresAt) {
+        if (where.OR) {
+          const expCond = where.OR.find((c: any) => c.expiresAt)?.expiresAt?.lte;
+          const discCond = where.OR.find((c: any) => c.discoveredAt)?.discoveredAt?.lte;
+          mockJobs = mockJobs.filter((j) => {
+            if (j.userId !== where.userId) return true;
+            if (where.status && j.status !== where.status) return true;
+            const isExpired = expCond && j.expiresAt <= expCond;
+            const isOld = discCond && j.discoveredAt <= discCond;
+            return !(isExpired || isOld);
+          });
+        } else if (where.expiresAt) {
           mockJobs = mockJobs.filter(
             (j) => !(j.userId === where.userId && j.expiresAt <= where.expiresAt.lte)
           );
@@ -84,7 +94,7 @@ describe("jobsRouter Integration & Per-User Isolation", () => {
         company: { id: "comp_1", name: "Stripe", atsType: "GREENHOUSE" },
         jobSkills: [],
         discoveredAt: new Date(),
-        expiresAt: new Date(Date.now() + 40 * 24 * 60 * 60 * 1000),
+        expiresAt: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),
       },
       {
         id: "job_2",
@@ -94,7 +104,7 @@ describe("jobsRouter Integration & Per-User Isolation", () => {
         company: { id: "comp_2", name: "Figma", atsType: "GREENHOUSE" },
         jobSkills: [],
         discoveredAt: new Date(),
-        expiresAt: new Date(Date.now() + 40 * 24 * 60 * 60 * 1000),
+        expiresAt: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),
       },
     ];
     mockHistory = [];
@@ -135,19 +145,32 @@ describe("jobsRouter Integration & Per-User Isolation", () => {
     ).rejects.toThrow("Job not found");
   });
 
-  it("cleans up expired jobs older than 40 days (AC 18.1, ADR-009)", async () => {
-    // Add an expired job for testUserId
-    mockJobs.push({
-      id: "job_expired",
-      userId: testUserId,
-      title: "Old Job",
-      status: "DISCOVERED",
-      expiresAt: new Date(Date.now() - 1000), // in the past
-    });
+  it("cleans up expired DISCOVERED jobs older than 15 days while keeping tracked jobs", async () => {
+    // Add an old DISCOVERED job (20 days old) and an old APPLIED job (must be preserved)
+    mockJobs.push(
+      {
+        id: "job_expired",
+        userId: testUserId,
+        title: "Old Discovered Job",
+        status: "DISCOVERED",
+        discoveredAt: new Date(Date.now() - 20 * 24 * 60 * 60 * 1000),
+        expiresAt: new Date(Date.now() - 1000),
+      },
+      {
+        id: "job_applied_old",
+        userId: testUserId,
+        title: "Old Applied Job",
+        status: "APPLIED",
+        discoveredAt: new Date(Date.now() - 20 * 24 * 60 * 60 * 1000),
+        expiresAt: new Date(Date.now() - 1000),
+      }
+    );
 
     const caller = appRouter.createCaller(mockCtx);
     const cleanupResult = await caller.jobs.cleanupExpired();
     expect(cleanupResult.deletedCount).toBe(1);
+    expect(mockJobs.find((j) => j.id === "job_expired")).toBeUndefined();
+    expect(mockJobs.find((j) => j.id === "job_applied_old")).toBeDefined();
   });
 
   it("paginates jobs properly with page and limit", async () => {

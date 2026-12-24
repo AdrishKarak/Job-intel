@@ -214,7 +214,7 @@ model Job {
   statusHistory ApplicationStatusHistory[]
 
   discoveredAt DateTime @default(now())
-  expiresAt    DateTime // set to discoveredAt + 40 days at creation
+  expiresAt    DateTime // set to discoveredAt + 15 days at creation
   updatedAt    DateTime @updatedAt
 
   @@unique([userId, companyId, externalId])

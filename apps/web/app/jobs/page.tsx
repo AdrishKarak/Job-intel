@@ -161,7 +161,7 @@ export default function JobsPage() {
       utils.jobs.list.invalidate();
       showNotification(
         "info",
-        `Cleaned up ${res.deletedCount} expired jobs (>40 days).`
+        `Cleaned up ${res.deletedCount} expired jobs (>15 days).`
       );
     },
     onError: (err) => {
@@ -263,9 +263,9 @@ export default function JobsPage() {
               onClick={() => cleanupMutation.mutate()}
               disabled={cleanupMutation.isPending}
               className="inline-flex px-3.5 py-2.5 bg-[#F8F4E8] hover:bg-[#D2E823] border-2 border-[#09090B] rounded-[12px] shadow-[2px_2px_0px_0px_#09090B] font-bold text-xs neo-shadow-press"
-              title="Clean up postings expired beyond 40 days retention"
+              title="Clean up postings expired beyond 15 days retention"
             >
-              <span>Cleanup (40d)</span>
+              <span>Cleanup (15d)</span>
             </button>
 
             <button

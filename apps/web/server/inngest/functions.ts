@@ -2,7 +2,7 @@ import { inngest } from "./client";
 import { prisma } from "@repo/db";
 import { geminiKeyPool } from "@repo/ai-clients";
 import { generateDailyReport } from "../reporting";
-import { searchAndSyncJobs, selectBalancedCompanies } from "../discovery";
+import { JOB_RETENTION_DAYS, searchAndSyncJobs, selectBalancedCompanies } from "../discovery";
 import { generateGroundedExplanation, scoreJobsForUser } from "../matching";
 import { logger } from "../logger";
 import { sendEmail } from "../email";
@@ -165,10 +165,30 @@ export const syncDiscoveryCron = inngest.createFunction(
           .catch(() => {});
       }
 
+      // Auto-purge stale DISCOVERED jobs older than 15 days once per scheduled sync
+      let expiredDeleted = 0;
+      if (!isDryRun()) {
+        const now = new Date();
+        const cutoff = new Date(now.getTime() - JOB_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+        const delRes = await prisma.job
+          .deleteMany({
+            where: {
+              status: "DISCOVERED",
+              OR: [
+                { expiresAt: { lte: now } },
+                { discoveredAt: { lte: cutoff } },
+              ],
+            },
+          })
+          .catch(() => ({ count: 0 }));
+        expiredDeleted = delRes.count;
+      }
+
       logger.info("inngest.syncDiscoveryCron.plan", "Prepared balanced company sync plan", {
         metadata: {
           userCount: users.length,
           companyCount: companyIds.length,
+          expiredDeleted,
           atsBreakdown: companies.reduce((acc: Record<string, number>, c) => {
             acc[c.atsType] = (acc[c.atsType] || 0) + 1;
             return acc;
