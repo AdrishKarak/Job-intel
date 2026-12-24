@@ -104,14 +104,17 @@ export const dailyReportCron = inngest.createFunction(
 );
 
 /**
- * Orchestrator for Periodic ATS Job Discovery & Scoring.
- * Loads a small batch of users + least-recently-synced companies and fans out per-user events.
+ * Periodic ATS Job Discovery & Scoring Cron.
+ * Runs balanced round-robin discovery and unscored-only scoring directly in independently
+ * retryable steps with checkpointing disabled (each step gets a fresh maxDuration budget),
+ * avoiding reliance on a separate event-triggered worker being manually re-synced in Inngest Cloud.
  */
 export const syncDiscoveryCron = inngest.createFunction(
   {
     id: "periodic-job-sync",
     retries: 0, // Do not retry timed-out/failed syncs; wait for next scheduled run
     concurrency: [{ limit: 1 }],
+    checkpointing: false, // Execute each step in its own HTTP request with a fresh 60s budget
     timeouts: { finish: "5m" },
     triggers: [{ cron: JOB_SYNC_CRON }, { event: "job-intel/sync.requested" }],
     onFailure: async ({ error, event }: any) => {
@@ -199,7 +202,7 @@ export const syncDiscoveryCron = inngest.createFunction(
       return {
         userIds: users.map((u) => u.id),
         companyIds,
-        batchKey: new Date().toISOString().slice(0, 16), // minute-level dedupe key
+        expiredDeleted,
       };
     });
 
@@ -215,22 +218,105 @@ export const syncDiscoveryCron = inngest.createFunction(
       };
     }
 
-    await step.sendEvent(
-      "fan-out-user-sync",
-      plan.userIds.map((userId: string) => ({
-        name: "job-intel/sync.user",
-        data: {
-          userId,
-          companyIds: plan.companyIds,
-          includeOpenPlatforms: true,
-          batchKey: plan.batchKey,
-        },
-      }))
-    );
+    // Run discovery and scoring directly in per-user steps (no external worker hop that can drop events)
+    const results = [];
+    for (const userId of plan.userIds) {
+      const discovery = await step.run(`discover-ats-${userId}`, async () => {
+        try {
+          const guard = createRunTimeGuard(DEFAULT_SYNC_BUDGET.maxRunTimeMs);
+          const res = await searchAndSyncJobs(userId, {
+            companyIds: plan.companyIds.length > 0 ? plan.companyIds : undefined,
+            includeOpenPlatforms: true,
+            skipRotation: true, // Rotation already advanced atomically in load-sync-plan
+            maxExternalCalls: DEFAULT_SYNC_BUDGET.maxExternalCalls,
+            deadlineMs: guard.deadlineMs,
+          });
+
+          logger.info("inngest.syncDiscoveryCron.discover", "Finished ATS discovery batch", {
+            userId,
+            metadata: {
+              newJobsCount: res.newJobsCount,
+              updatedJobsCount: res.updatedJobsCount,
+              skippedUnchangedCount: res.skippedUnchangedCount,
+              companiesQueried: res.companiesQueried,
+              failedCount: res.companiesFailed.length,
+              stoppedEarly: res.stoppedEarly,
+              budgetExhausted: res.budgetExhausted,
+              durationMs: res.durationMs,
+            },
+          });
+
+          return {
+            ok: true,
+            createdJobIds: res.createdJobIds.slice(0, 25),
+            newJobsCount: res.newJobsCount,
+            updatedJobsCount: res.updatedJobsCount,
+            skippedUnchangedCount: res.skippedUnchangedCount,
+            companiesQueried: res.companiesQueried,
+            stoppedEarly: res.stoppedEarly,
+            budgetExhausted: res.budgetExhausted,
+          };
+        } catch (err: any) {
+          logger.error("inngest.syncDiscoveryCron.discover", `Discovery failed for ${userId}`, {
+            userId,
+            metadata: { error: err?.message || String(err) },
+          });
+          return {
+            ok: false,
+            createdJobIds: [] as string[],
+            newJobsCount: 0,
+            updatedJobsCount: 0,
+            skippedUnchangedCount: 0,
+            companiesQueried: 0,
+            stoppedEarly: false,
+            budgetExhausted: false,
+            error: err?.message || String(err),
+          };
+        }
+      });
+
+      const scoring = await step.run(`score-jobs-${userId}`, async () => {
+        try {
+          const guard = createRunTimeGuard(DEFAULT_SYNC_BUDGET.maxRunTimeMs);
+          const targetIds = discovery.createdJobIds.length > 0 ? discovery.createdJobIds : undefined;
+          const scoreRes = await scoreJobsForUser(userId, targetIds, {
+            maxJobs: 20,
+            maxLlmCalls: DEFAULT_SYNC_BUDGET.maxLlmCalls,
+            deadlineMs: guard.deadlineMs,
+          });
+
+          return {
+            scoredCount: scoreRes.scored.length,
+            failedCount: scoreRes.failed.length,
+          };
+        } catch (err: any) {
+          logger.error("inngest.syncDiscoveryCron.score", `Scoring failed for ${userId}`, {
+            userId,
+            metadata: { error: err?.message || String(err) },
+          });
+          return { scoredCount: 0, failedCount: 0, error: err?.message || String(err) };
+        }
+      });
+
+      results.push({
+        userId,
+        discovered: discovery.newJobsCount,
+        updated: discovery.updatedJobsCount,
+        skippedUnchanged: discovery.skippedUnchangedCount,
+        companiesQueried: discovery.companiesQueried,
+        scored: scoring.scoredCount,
+        stoppedEarly: discovery.stoppedEarly,
+        budgetExhausted: discovery.budgetExhausted,
+      });
+    }
+
+    recordSyncSuccess();
 
     return {
-      fannedOutUsers: plan.userIds.length,
+      usersSynced: results.length,
       companyBatchSize: plan.companyIds.length,
+      expiredDeleted: plan.expiredDeleted,
+      results,
     };
   }
 );

@@ -46,10 +46,11 @@ describe("Inngest Architecture & Safety Guards", () => {
     expect(maxDuration).toBe(60);
   });
 
-  it("configures periodic-job-sync with retries=0, concurrency=1, and once-daily cron", () => {
+  it("configures periodic-job-sync with retries=0, concurrency=1, checkpointing=false, and once-daily cron", () => {
     const opts = (syncDiscoveryCron as any).opts;
     expect(opts.id).toBe("periodic-job-sync");
     expect(opts.retries).toBe(0);
+    expect(opts.checkpointing).toBe(false);
     expect(opts.concurrency).toEqual([{ limit: 1 }]);
     expect(JSON.stringify(opts.triggers)).toContain(DEFAULT_JOB_SYNC_CRON);
   });
