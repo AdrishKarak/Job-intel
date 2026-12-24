@@ -2,7 +2,7 @@ import { inngest } from "./client";
 import { prisma } from "@repo/db";
 import { geminiKeyPool } from "@repo/ai-clients";
 import { generateDailyReport } from "../reporting";
-import { searchAndSyncJobs } from "../discovery";
+import { searchAndSyncJobs, selectBalancedCompanies } from "../discovery";
 import { generateGroundedExplanation, scoreJobsForUser } from "../matching";
 import { logger } from "../logger";
 import { sendEmail } from "../email";
@@ -148,18 +148,38 @@ export const syncDiscoveryCron = inngest.createFunction(
           where: { profile: { isNot: null } },
           select: { id: true },
         }),
-        prisma.company.findMany({
-          where: { active: true },
-          orderBy: [{ atsType: "asc" }, { updatedAt: "asc" }],
-          select: { id: true },
-          take: 15,
-        }),
+        // Balanced round-robin batch across ALL ATS types (never starved by alphabetical enum order)
+        selectBalancedCompanies({ maxNative: 18, maxCrawl: 4 }),
       ]);
+
+      const companyIds = companies.map((c) => c.id);
+
+      // Advance rotation atomically in the orchestrator so all users get the same slice
+      // and the next scheduled run always picks the next oldest companies.
+      if (companyIds.length > 0 && !isDryRun()) {
+        await prisma.company
+          .updateMany({
+            where: { id: { in: companyIds } },
+            data: { updatedAt: new Date() },
+          })
+          .catch(() => {});
+      }
+
+      logger.info("inngest.syncDiscoveryCron.plan", "Prepared balanced company sync plan", {
+        metadata: {
+          userCount: users.length,
+          companyCount: companyIds.length,
+          atsBreakdown: companies.reduce((acc: Record<string, number>, c) => {
+            acc[c.atsType] = (acc[c.atsType] || 0) + 1;
+            return acc;
+          }, {}),
+        },
+      });
 
       return {
         userIds: users.map((u) => u.id),
-        companyIds: companies.map((c) => c.id),
-        batchKey: new Date().toISOString().slice(0, 13), // hourly dedupe key
+        companyIds,
+        batchKey: new Date().toISOString().slice(0, 16), // minute-level dedupe key
       };
     });
 
@@ -242,9 +262,24 @@ export const syncUserJobsWorker = inngest.createFunction(
       const res = await searchAndSyncJobs(userId, {
         companyIds: Array.isArray(companyIds) && companyIds.length > 0 ? companyIds : undefined,
         includeOpenPlatforms,
+        skipRotation: true, // Rotation already advanced atomically in load-sync-plan
         maxExternalCalls: DEFAULT_SYNC_BUDGET.maxExternalCalls,
         deadlineMs: guard.deadlineMs,
         dryRun: isDryRun(),
+      });
+
+      logger.info("inngest.syncUserJobsWorker.discover", "Finished ATS discovery batch", {
+        userId,
+        metadata: {
+          newJobsCount: res.newJobsCount,
+          updatedJobsCount: res.updatedJobsCount,
+          skippedUnchangedCount: res.skippedUnchangedCount,
+          companiesQueried: res.companiesQueried,
+          failedCount: res.companiesFailed.length,
+          stoppedEarly: res.stoppedEarly,
+          budgetExhausted: res.budgetExhausted,
+          durationMs: res.durationMs,
+        },
       });
 
       return {

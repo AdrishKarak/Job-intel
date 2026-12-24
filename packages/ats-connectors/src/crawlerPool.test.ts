@@ -10,31 +10,38 @@ describe("CrawlerPool - Multi-Engine & Multi-Key Failover", () => {
   beforeEach(() => {
     delete process.env.FIRECRAWL_API_KEY;
     delete process.env.FIRECRAWL_API_KEY2;
+    delete process.env.FIRECRAWL_API_KEY3;
+    delete process.env.FIRECRAWL_API_KEY_3;
     delete process.env.FIRECRAWL_API_KEYS;
     delete process.env.SCRAPEDO_API_KEY;
     firecrawlPool.resetCooldowns();
     vi.restoreAllMocks();
   });
 
-  it("extracts multiple Firecrawl keys from env vars", () => {
+  it("extracts multiple Firecrawl keys including FIRECRAWL_API_KEY3", () => {
     process.env.FIRECRAWL_API_KEY = "fc-key-1";
     process.env.FIRECRAWL_API_KEY2 = "fc-key-2";
-    process.env.FIRECRAWL_API_KEYS = "fc-key-3, fc-key-4";
+    process.env.FIRECRAWL_API_KEY3 = "fc-key-3";
+    process.env.FIRECRAWL_API_KEYS = "fc-key-4, fc-key-5";
 
     const keys = firecrawlPool.getFirecrawlKeys();
-    expect(keys).toEqual(["fc-key-1", "fc-key-2", "fc-key-3", "fc-key-4"]);
+    expect(keys).toEqual(["fc-key-1", "fc-key-2", "fc-key-3", "fc-key-4", "fc-key-5"]);
   });
 
-  it("rotates and marks exhausted Firecrawl key on 429/402", async () => {
+  it("uses Firecrawl v2 endpoint and rotates past 402/401 keys to reach key 3", async () => {
     process.env.FIRECRAWL_API_KEY = "fc-exhausted";
-    process.env.FIRECRAWL_API_KEY2 = "fc-backup";
+    process.env.FIRECRAWL_API_KEY2 = "fc-unauthorized";
+    process.env.FIRECRAWL_API_KEY3 = "fc-healthy";
 
-    let callCount = 0;
+    const requestedUrls: string[] = [];
     const fetchMock = vi.fn().mockImplementation(async (url: string, opts: any) => {
-      callCount++;
+      requestedUrls.push(url);
       const auth = opts?.headers?.Authorization;
       if (auth?.includes("fc-exhausted")) {
         return { status: 402, ok: false };
+      }
+      if (auth?.includes("fc-unauthorized")) {
+        return { status: 401, ok: false };
       }
       return {
         status: 200,
@@ -49,7 +56,15 @@ describe("CrawlerPool - Multi-Engine & Multi-Key Failover", () => {
 
     const result = await scrapeViaFirecrawl("https://example.com/careers");
     expect(result).toContain("Software Engineer");
-    expect(callCount).toBe(2);
+    // Must reach healthy key 3 even when keys 1 & 2 fail with 402/401
+    expect(requestedUrls.length).toBeGreaterThanOrEqual(2);
+    expect(requestedUrls.every((u) => u === "https://api.firecrawl.dev/v2/scrape")).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.firecrawl.dev/v2/scrape",
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer fc-healthy" }),
+      })
+    );
   });
 
   it("falls back to Scrape.do when Firecrawl is unavailable", async () => {

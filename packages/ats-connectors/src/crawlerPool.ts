@@ -21,9 +21,11 @@ class CrawlerKeyPool {
     const vars = [
       "FIRECRAWL_API_KEY",
       "FIRECRAWL_API_KEY2",
+      "FIRECRAWL_API_KEY3",
       "FIRECRAWL_API_KEYS",
       "FIRECRAWL_API_KEY_1",
       "FIRECRAWL_API_KEY_2",
+      "FIRECRAWL_API_KEY_3",
     ];
 
     const collected: string[] = [];
@@ -60,6 +62,7 @@ class CrawlerKeyPool {
 
   public resetCooldowns() {
     this.cooldowns.clear();
+    this.index = 0;
     crawlResponseCache.clear();
   }
 }
@@ -67,23 +70,24 @@ class CrawlerKeyPool {
 export const firecrawlPool = new CrawlerKeyPool();
 
 const MAX_SCRAPE_TEXT_CHARS = 30_000;
+const FIRECRAWL_SCRAPE_URL = "https://api.firecrawl.dev/v2/scrape";
 const CRAWL_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes in-memory TTL
 const crawlResponseCache = new Map<string, { text: string; engineUsed: "FIRECRAWL" | "SCRAPEDO" | "DIRECT_FETCH" | "FALLBACK"; expiresAt: number }>();
 
 /**
- * Attempts scraping via Firecrawl with multi-key failover
+ * Attempts scraping via Firecrawl v2 API with multi-key failover
  */
 export async function scrapeViaFirecrawl(targetUrl: string): Promise<string | null> {
   const allKeys = firecrawlPool.getFirecrawlKeys();
   if (allKeys.length === 0) return null;
 
-  const maxAttempts = Math.min(allKeys.length, 2);
+  const maxAttempts = Math.min(allKeys.length, 5);
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const apiKey = firecrawlPool.getAvailableKey();
     if (!apiKey) break;
 
     try {
-      const response = await fetch("https://api.firecrawl.dev/v1/scrape", {
+      const response = await fetch(FIRECRAWL_SCRAPE_URL, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,
@@ -94,14 +98,17 @@ export async function scrapeViaFirecrawl(targetUrl: string): Promise<string | nu
           formats: ["markdown"],
           onlyMainContent: true,
         }),
-        signal: AbortSignal.timeout(6000),
+        signal: AbortSignal.timeout(8000),
       });
 
-      // Handle exhaustion status codes
-      if (response.status === 429 || response.status === 402) {
-        console.warn(`Firecrawl key exhausted (HTTP ${response.status}), switching to next crawler key...`);
-        // 402 = Payment/credits exhausted (longer cooldown), 429 = Rate limit
-        firecrawlPool.markExhausted(apiKey, response.status === 402 ? 60_000 * 60 : 60_000 * 5);
+      // Handle exhaustion / auth / rate-limit status codes by rotating to the next key
+      if (response.status === 429 || response.status === 402 || response.status === 401 || response.status === 403) {
+        console.warn(`Firecrawl key unavailable (HTTP ${response.status}), switching to next crawler key...`);
+        const cooldownMs =
+          response.status === 402 || response.status === 401 || response.status === 403
+            ? 60_000 * 60 // 1h cooldown for exhausted/invalid keys
+            : 60_000 * 5; // 5m cooldown for 429 rate limits
+        firecrawlPool.markExhausted(apiKey, cooldownMs);
         continue;
       }
 
@@ -111,6 +118,8 @@ export async function scrapeViaFirecrawl(targetUrl: string): Promise<string | nu
         if (text && text.trim().length > 20) {
           return text;
         }
+      } else {
+        console.warn(`Firecrawl returned HTTP ${response.status} for ${targetUrl}`);
       }
     } catch (err: any) {
       console.warn(`Firecrawl attempt failed for key: ${err.message || err}`);

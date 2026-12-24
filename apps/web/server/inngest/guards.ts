@@ -8,7 +8,7 @@ export interface BudgetLimits {
 }
 
 export const DEFAULT_SYNC_BUDGET: BudgetLimits = {
-  maxExternalCalls: Number(process.env.SYNC_MAX_EXTERNAL_CALLS) || 25,
+  maxExternalCalls: Number(process.env.SYNC_MAX_EXTERNAL_CALLS) || 32,
   maxLlmCalls: Number(process.env.SYNC_MAX_LLM_CALLS) || 8,
   // Leave ~18s buffer inside maxDuration=60s so progress persists cleanly before Vercel kills the invocation
   maxRunTimeMs: Number(process.env.SYNC_MAX_RUNTIME_MS) || 42_000,

@@ -34,6 +34,7 @@ export interface DiscoverySyncOptions {
   maxExternalCalls?: number;
   deadlineMs?: number;
   includeOpenPlatforms?: boolean;
+  skipRotation?: boolean;
   dryRun?: boolean;
 }
 
@@ -211,7 +212,46 @@ async function persistDiscoveredJob(
   }
 }
 
-const CRAWL_ATS_TYPES = new Set(["WELLFOUND", "CUSTOM_FIRECRAWL", "CUSTOM_PUPPETEER"]);
+const CRAWL_ATS_TYPES_LIST = ["WELLFOUND", "CUSTOM_FIRECRAWL", "CUSTOM_PUPPETEER"] as const;
+const CRAWL_ATS_TYPES = new Set<string>(CRAWL_ATS_TYPES_LIST);
+
+/**
+ * Selects a balanced round-robin batch of active companies ordered by least-recently-synced (updatedAt ASC).
+ * Splits native ATS boards from crawled sites so alphabetical enum ordering never starves
+ * SmartRecruiters (Bosch), Lever (Palantir, Meesho), Ashby (Notion, Ramp), Workday, or Firecrawl sites.
+ */
+export async function selectBalancedCompanies(options?: {
+  maxNative?: number;
+  maxCrawl?: number;
+}) {
+  const maxNative = options?.maxNative ?? 18;
+  const maxCrawl = options?.maxCrawl ?? 4;
+
+  const [nativeCompanies, crawlCompanies] = await Promise.all([
+    maxNative > 0
+      ? prisma.company.findMany({
+          where: {
+            active: true,
+            atsType: { notIn: [...CRAWL_ATS_TYPES_LIST] },
+          },
+          orderBy: { updatedAt: "asc" },
+          take: maxNative,
+        })
+      : Promise.resolve([]),
+    maxCrawl > 0
+      ? prisma.company.findMany({
+          where: {
+            active: true,
+            atsType: { in: [...CRAWL_ATS_TYPES_LIST] },
+          },
+          orderBy: { updatedAt: "asc" },
+          take: maxCrawl,
+        })
+      : Promise.resolve([]),
+  ]);
+
+  return [...nativeCompanies, ...crawlCompanies];
+}
 
 export async function searchAndSyncJobs(
   userId: string,
@@ -221,23 +261,20 @@ export async function searchAndSyncJobs(
   const dryRun = options?.dryRun ?? process.env.DRY_RUN === "true";
   const maxCompanies = options?.maxCompanies ?? 18;
   const maxCrawlCompanies = options?.maxCrawlCompanies ?? 4;
-  const maxExternalCalls = options?.maxExternalCalls ?? 25;
+  const maxExternalCalls = options?.maxExternalCalls ?? 32;
   const deadlineMs = options?.deadlineMs ?? startedAt + 35_000;
   const includeOpenPlatforms = options?.includeOpenPlatforms ?? !options?.companyIds;
 
   const [companies, profile, userSkills, existingJobs] = await Promise.all([
-    prisma.company.findMany({
-      where: {
-        active: true,
-        ...(options?.companyIds ? { id: { in: options.companyIds } } : {}),
-      },
-      orderBy: [
-        // Prioritize native ATS connectors, then rotate least-recently-synced
-        { atsType: "asc" },
-        { updatedAt: "asc" },
-      ],
-      take: options?.companyIds ? undefined : maxCompanies,
-    }),
+    options?.companyIds
+      ? prisma.company.findMany({
+          where: {
+            active: true,
+            id: { in: options.companyIds },
+          },
+          orderBy: { updatedAt: "asc" },
+        })
+      : selectBalancedCompanies({ maxNative: maxCompanies, maxCrawl: maxCrawlCompanies }),
     prisma.candidateProfile.findUnique({
       where: { userId },
       select: {
@@ -456,7 +493,7 @@ export async function searchAndSyncJobs(
   }
 
   // Rotate queried companies by bumping updatedAt in one batch query
-  if (queriedCompanyIds.length > 0 && !options?.companyIds) {
+  if (queriedCompanyIds.length > 0 && !options?.skipRotation) {
     await prisma.company
       .updateMany({
         where: { id: { in: queriedCompanyIds } },
