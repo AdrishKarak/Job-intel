@@ -18,6 +18,7 @@ const MARQUEE_ITEMS = [
   "ZERO AUTO-APPLY SPAM",
   "BUILT-IN APPLICATION CRM",
   "INSTANT RESUME SCORING",
+  "BRING YOUR OWN API KEY (BYOK)",
 ];
 
 export default function HomePage() {

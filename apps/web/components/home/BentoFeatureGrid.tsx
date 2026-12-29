@@ -1,9 +1,12 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { motion } from "framer-motion";
-import { Target, Kanban } from "lucide-react";
+import { Target, Kanban, KeyRound, ShieldCheck, ArrowUpRight } from "lucide-react";
 import { CustomSparkleIcon } from "@/components/icons/CustomIcons";
+
+const BYOK_PROVIDERS = ["Gemini", "Groq", "OpenAI", "Claude", "OpenRouter"];
 
 const MATCH_BARS = [
   { label: "Skills & Stack Overlap", pct: 94 },
@@ -154,6 +157,61 @@ export function BentoFeatureGrid() {
           </div>
         </motion.div>
       </div>
+
+      {/* Full-Width BYOK Feature Card */}
+      <motion.div
+        initial={{ opacity: 0, y: 28 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.2 }}
+        transition={{ duration: 0.5, delay: 0.15, ease: [0.23, 1, 0.32, 1] }}
+        className="rounded-[24px] bg-[#F8F4E8] bento-acid-card p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6"
+      >
+        <div className="space-y-4 max-w-2xl">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <span className="p-2.5 rounded-[12px] bg-[#D2E823] border-2 border-[#09090B] shadow-[2px_2px_0px_0px_#09090B]">
+              <KeyRound className="w-5 h-5 text-[#09090B]" />
+            </span>
+            <span className="font-space-mono text-[11px] font-bold uppercase bg-[#09090B] text-[#D2E823] px-2.5 py-1 rounded-full">
+              NEW · BYOK
+            </span>
+            <span className="inline-flex items-center gap-1 font-space-mono text-[11px] font-bold uppercase bg-[#F8F4E8] text-[#09090B] px-2.5 py-1 border-2 border-[#09090B] rounded-full">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              AES-256-GCM Encrypted
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            <h3 className="font-dela text-[1.4rem] sm:text-[1.8rem] leading-[1.02] text-[#09090B]">
+              BRING YOUR OWN AI API KEYS
+            </h3>
+            <p className="font-space text-[15px] text-[#09090B]/80 font-medium leading-relaxed">
+              Plug in a <strong>Main</strong> and optional{" "}
+              <strong>Backup</strong> key for automatic failover on resume
+              parsing and match explanations. When your keys are saved, platform
+              keys are completely bypassed.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {BYOK_PROVIDERS.map((provider) => (
+              <span
+                key={provider}
+                className="px-3 py-1 bg-[#09090B] text-[#F8F4E8] border-2 border-[#09090B] rounded-[8px] font-space-mono text-[11px] font-bold uppercase"
+              >
+                {provider}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <Link
+          href="/profile"
+          className="btn-acid px-6 py-3.5 text-[14px] whitespace-nowrap shrink-0 self-start lg:self-center"
+        >
+          <span>Configure Keys</span>
+          <ArrowUpRight className="w-4 h-4" />
+        </Link>
+      </motion.div>
     </section>
   );
 }
