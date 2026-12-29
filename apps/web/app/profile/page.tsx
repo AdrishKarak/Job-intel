@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { EngineeringPositionSelector } from "@/components/profile/EngineeringPositionSelector";
 import { ExperienceRangeDoubleSlider } from "@/components/profile/ExperienceRangeDoubleSlider";
+import { ApiKeysSection } from "@/components/profile/ApiKeysSection";
 import {
   CustomProfileIcon,
   CustomSparkleIcon,
@@ -814,6 +815,11 @@ export default function ProfilePage() {
             )}
           </div>
         </div>
+
+        {/* ──────────────────────────────────────────────────────────── */}
+        {/* SECTION 3.5: BYOK AI API KEYS (MAIN + BACKUP)                */}
+        {/* ──────────────────────────────────────────────────────────── */}
+        <ApiKeysSection />
 
         {/* ──────────────────────────────────────────────────────────── */}
         {/* SECTION 4: MASTER SAVE & SEARCH DISCOVERY CARD               */}

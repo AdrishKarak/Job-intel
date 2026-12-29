@@ -4,11 +4,13 @@ import {
   cosineSimilarity,
   generateTextWithGemini,
   generateTextWithGroq,
+  generateTextWithUserKeys,
   geminiKeyPool,
   groqKeyPool,
 } from "@repo/ai-clients";
 import type { ScoredJobOutput } from "@repo/shared-types";
 import { computeSkillGapsForUser } from "./skillGaps";
+import { getUserLlmKeys, type UserLlmKeyContext } from "./userApiKeys";
 
 export interface JobMatchingProfileInput {
   skills: string[];
@@ -245,7 +247,8 @@ export async function generateAIExplanation(
   matchedSkills: string[],
   missingSkills: string[],
   jobTitle?: string,
-  companyName?: string
+  companyName?: string,
+  userKeyContext?: UserLlmKeyContext
 ): Promise<string> {
   // Cost/CPU guard: low-scoring matches use instant grounded template without LLM roundtrip
   if (matchScore < 55) {
@@ -258,12 +261,7 @@ export async function generateAIExplanation(
     return cached;
   }
 
-  const hasGemini = geminiKeyPool.size > 0;
-  const hasGroq = groqKeyPool.size > 0;
-
-  if (!hasGemini && !hasGroq) {
-    return generateGroundedExplanation(matchScore, matchedSkills, missingSkills);
-  }
+  const hasUserKeys = userKeyContext?.hasUserKeys === true;
 
   // Guardrail §1: injection defense with explicit fencing and instruction reinforcement
   const prompt = `Given the computed match data, write 2 concise sentences for the candidate using ONLY the facts below.
@@ -277,18 +275,39 @@ Mention the single most impactful missing skill if any. Do not invent skills.`;
 
   try {
     let result = "";
-    if (hasGemini) {
-      result = await generateTextWithGemini(prompt, {
+
+    if (hasUserKeys) {
+      // STRICT BYOK ISOLATION: if the user configured their own keys, NEVER fall back to platform keys
+      if (!userKeyContext || userKeyContext.keys.length === 0) {
+        return generateGroundedExplanation(matchScore, matchedSkills, missingSkills);
+      }
+      const userRes = await generateTextWithUserKeys(userKeyContext.keys, prompt, {
         temperature: 0.2,
         maxOutputTokens: 160,
         timeoutMs: 10_000,
       });
-    } else if (hasGroq) {
-      result = await generateTextWithGroq(prompt, {
-        temperature: 0.2,
-        maxTokens: 160,
-        timeoutMs: 10_000,
-      });
+      result = userRes.text;
+    } else {
+      const hasGemini = geminiKeyPool.size > 0;
+      const hasGroq = groqKeyPool.size > 0;
+
+      if (!hasGemini && !hasGroq) {
+        return generateGroundedExplanation(matchScore, matchedSkills, missingSkills);
+      }
+
+      if (hasGemini) {
+        result = await generateTextWithGemini(prompt, {
+          temperature: 0.2,
+          maxOutputTokens: 160,
+          timeoutMs: 10_000,
+        });
+      } else if (hasGroq) {
+        result = await generateTextWithGroq(prompt, {
+          temperature: 0.2,
+          maxTokens: 160,
+          timeoutMs: 10_000,
+        });
+      }
     }
 
     const trimmed = result.trim();
@@ -349,8 +368,8 @@ export async function scoreJobsForUser(
     where.matchScore = null;
   }
 
-  // 1. Load candidate profile, skills, and target jobs in parallel
-  const [profile, userSkills, jobs] = await Promise.all([
+  // 1. Load candidate profile, skills, target jobs, and user BYOK keys in parallel
+  const [profile, userSkills, jobs, userKeyContext] = await Promise.all([
     prisma.candidateProfile.findUnique({
       where: { userId },
       select: {
@@ -382,11 +401,17 @@ export async function scoreJobsForUser(
       orderBy: { discoveredAt: "desc" },
       take: maxJobs,
     }),
+    getUserLlmKeys(userId),
   ]);
 
   if (jobs.length === 0) {
     return { scored: [], failed: [], stoppedEarly: false };
   }
+
+  // If the user configured BYOK keys, never touch platform Gemini embedding keys
+  const embeddingOptions = userKeyContext.hasUserKeys
+    ? { overrideKeys: userKeyContext.geminiKeys, skipPlatformFallback: true }
+    : undefined;
 
   const candidateSkills = userSkills.map((us) => us.skill.name);
   const candidateProfileInput: JobMatchingProfileInput = {
@@ -407,7 +432,10 @@ export async function scoreJobsForUser(
     .filter(Boolean)
     .join(" ");
 
-  const candidateEmbedding = await getEmbedding(profileText || "Software Engineer");
+  const candidateEmbedding = await getEmbedding(
+    profileText || "Software Engineer",
+    embeddingOptions
+  );
 
   const scored: ScoredJobOutput[] = [];
   const failed: { jobId: string; reason: string }[] = [];
@@ -462,7 +490,7 @@ export async function scoreJobsForUser(
             embeddingCallsUsed++;
             try {
               const jobText = `${job.title} ${job.description.slice(0, 1500)}`;
-              const jobEmbedding = await getEmbedding(jobText);
+              const jobEmbedding = await getEmbedding(jobText, embeddingOptions);
               const sim = cosineSimilarity(candidateEmbedding, jobEmbedding);
               semanticScore = Math.round(sim * 100);
             } catch (embErr) {
@@ -490,7 +518,9 @@ export async function scoreJobsForUser(
               finalScore,
               matchedSkills,
               missingSkills,
-              job.title
+              job.title,
+              undefined,
+              userKeyContext
             );
           }
 

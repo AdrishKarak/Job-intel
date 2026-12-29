@@ -20,9 +20,13 @@ export async function generateTextWithGemini(
     jsonMode?: boolean;
     maxOutputTokens?: number;
     timeoutMs?: number;
+    overrideKeys?: string[];
   }
 ): Promise<string> {
-  const allKeys = geminiKeyPool.getAllKeys();
+  const usingOverride = options?.overrideKeys !== undefined;
+  const allKeys = usingOverride
+    ? options.overrideKeys!.map((k) => k.trim()).filter(Boolean)
+    : geminiKeyPool.getAllKeys();
   if (allKeys.length === 0) {
     throw new Error("GEMINI_API_KEY is not configured");
   }
@@ -37,7 +41,7 @@ export async function generateTextWithGemini(
   // Try each healthy key in the pool (bounded to at most 2 keys per call to avoid timeout cascades)
   const maxAttempts = Math.min(allKeys.length, 2);
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const apiKey = geminiKeyPool.getNextKey();
+    const apiKey = usingOverride ? allKeys[attempt] : geminiKeyPool.getNextKey();
     if (!apiKey) break;
 
     const genAI = getGeminiClient(apiKey);
@@ -71,7 +75,7 @@ export async function generateTextWithGemini(
 
         if (isQuotaExhausted) {
           console.warn(`Gemini API key exhausted, rotating to backup key...`);
-          geminiKeyPool.markExhausted(apiKey);
+          if (!usingOverride) geminiKeyPool.markExhausted(apiKey);
           break; // Break inner model loop, try next key in pool
         }
 

@@ -22,6 +22,7 @@ import {
 } from "@/server/resumeParser";
 import crypto from "crypto";
 import { invalidateUserFitCache } from "@/server/userFitCache";
+import { getUserLlmKeys } from "@/server/userApiKeys";
 
 export const profileRouter = router({
   // 1. Get profile
@@ -298,9 +299,12 @@ export const profileRouter = router({
       // Async parsing execution
       (async () => {
         try {
-          const buffer = await getResumeFileBuffer(input.storagePath);
+          const [buffer, userKeyContext] = await Promise.all([
+            getResumeFileBuffer(input.storagePath),
+            getUserLlmKeys(ctx.userId),
+          ]);
           const rawText = await extractTextFromBuffer(buffer, input.storagePath);
-          const extracted = await parseResumeWithGemini(rawText);
+          const extracted = await parseResumeWithGemini(rawText, { userKeyContext });
 
           job.extracted = extracted;
           job.status = "ready";

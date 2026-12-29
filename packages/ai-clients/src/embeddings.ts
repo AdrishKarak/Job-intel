@@ -81,27 +81,43 @@ export function generateDeterministicEmbedding(text: string): number[] {
 
 let hasWarnedEmbeddingFallback = false;
 
+export interface GetEmbeddingOptions {
+  overrideKeys?: string[];
+  skipPlatformFallback?: boolean;
+}
+
 /**
  * Generates an embedding vector of length 1536 for semantic matching
  */
-export async function getEmbedding(text: string): Promise<number[]> {
+export async function getEmbedding(
+  text: string,
+  options?: GetEmbeddingOptions
+): Promise<number[]> {
   const input = text.slice(0, 4000);
-  const cached = embeddingCache.get(input);
-  if (cached) {
-    return cached;
+  const usingOverride = options?.overrideKeys !== undefined || options?.skipPlatformFallback === true;
+  const cacheKey = usingOverride ? `byok:${input}` : input;
+
+  // Never share platform embedding cache with BYOK skip/override callers unexpectedly
+  if (!usingOverride) {
+    const cached = embeddingCache.get(cacheKey);
+    if (cached) {
+      return cached;
+    }
   }
 
-  const allKeys = geminiKeyPool.getAllKeys();
+  const allKeys = usingOverride
+    ? (options?.overrideKeys ?? []).map((k) => k.trim()).filter(Boolean)
+    : geminiKeyPool.getAllKeys();
 
   if (allKeys.length === 0) {
     const vec = generateDeterministicEmbedding(input);
-    setCachedEmbedding(input, vec);
+    if (!usingOverride) setCachedEmbedding(cacheKey, vec);
     return vec;
   }
 
   const maxAttempts = Math.min(allKeys.length, 2);
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const apiKey = geminiKeyPool.getNextKey();
+    const apiKey = usingOverride ? allKeys[attempt] : geminiKeyPool.getNextKey();
     if (!apiKey) break;
 
     try {
@@ -119,7 +135,7 @@ export async function getEmbedding(text: string): Promise<number[]> {
 
       // Ensure dimension equals 1536 (pad or truncate to match vector(1536) in schema.prisma)
       if (rawValues.length === EMBEDDING_DIMENSION) {
-        setCachedEmbedding(input, rawValues);
+        setCachedEmbedding(cacheKey, rawValues);
         return rawValues;
       }
 
@@ -127,12 +143,12 @@ export async function getEmbedding(text: string): Promise<number[]> {
       for (let i = 0; i < EMBEDDING_DIMENSION; i++) {
         adjusted[i] = rawValues[i % rawValues.length];
       }
-      setCachedEmbedding(input, adjusted);
+      setCachedEmbedding(cacheKey, adjusted);
       return adjusted;
     } catch (err: any) {
       const msg = err.message || "";
       if (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED") || msg.includes("Quota exceeded")) {
-        geminiKeyPool.markExhausted(apiKey);
+        if (!usingOverride) geminiKeyPool.markExhausted(apiKey);
         continue; // Failover to backup key
       }
       break;
@@ -144,6 +160,6 @@ export async function getEmbedding(text: string): Promise<number[]> {
     console.warn("Gemini embedding endpoint unavailable; using deterministic unit-vector fallback.");
   }
   const fallback = generateDeterministicEmbedding(input);
-  setCachedEmbedding(input, fallback);
+  if (!usingOverride) setCachedEmbedding(cacheKey, fallback);
   return fallback;
 }

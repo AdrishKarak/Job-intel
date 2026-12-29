@@ -1,8 +1,14 @@
-import { generateTextWithGemini, geminiKeyPool } from "@repo/ai-clients";
+import {
+  generateTextWithGemini,
+  generateTextWithUserKeys,
+  geminiKeyPool,
+  stripJsonCodeFence,
+} from "@repo/ai-clients";
 import {
   ResumeParsedOutputSchema,
   type ResumeParsedOutput,
 } from "@repo/shared-types";
+import type { UserLlmKeyContext } from "./userApiKeys";
 
 // In-memory store for async resume parse jobs
 export interface ParseJob {
@@ -111,12 +117,21 @@ function heuristicParse(text: string): ResumeParsedOutput {
 }
 
 /**
- * Parses resume text using Gemini LLM with strict Guardrails and JSON output validation
+ * Parses resume text using the user's BYOK LLM keys (strictly isolated) or platform Gemini LLM
+ * with strict Guardrails and JSON output validation.
  */
 export async function parseResumeWithGemini(
-  resumeText: string
+  resumeText: string,
+  options?: { userKeyContext?: UserLlmKeyContext }
 ): Promise<ResumeParsedOutput> {
-  if (geminiKeyPool.size === 0) {
+  const hasUserKeys = options?.userKeyContext?.hasUserKeys === true;
+
+  if (hasUserKeys) {
+    if (!options?.userKeyContext || options.userKeyContext.keys.length === 0) {
+      console.warn("User BYOK keys configured but unusable; falling back to heuristic parser without touching platform keys.");
+      return heuristicParse(resumeText);
+    }
+  } else if (geminiKeyPool.size === 0) {
     console.warn("GEMINI_API_KEY missing, using heuristic fallback parser.");
     return heuristicParse(resumeText);
   }
@@ -146,21 +161,37 @@ ${resumeText.slice(0, 50000)}
 """`;
 
   try {
-    const responseText = await generateTextWithGemini(prompt, {
-      jsonMode: true,
-      temperature: 0.1,
-    });
-    const parsedJson = JSON.parse(responseText);
+    let responseText = "";
+    if (hasUserKeys && options?.userKeyContext) {
+      const userRes = await generateTextWithUserKeys(
+        options.userKeyContext.keys,
+        prompt,
+        {
+          jsonMode: true,
+          temperature: 0.1,
+          maxOutputTokens: 2048,
+          timeoutMs: 25_000,
+        }
+      );
+      responseText = userRes.text;
+    } else {
+      responseText = await generateTextWithGemini(prompt, {
+        jsonMode: true,
+        temperature: 0.1,
+      });
+    }
+
+    const parsedJson = JSON.parse(stripJsonCodeFence(responseText));
 
     const validated = ResumeParsedOutputSchema.safeParse(parsedJson);
     if (!validated.success) {
-      console.warn("Gemini output failed Zod schema validation, attempting fallback:", validated.error);
+      console.warn("LLM resume parse output failed Zod schema validation, attempting fallback:", validated.error);
       return heuristicParse(resumeText);
     }
 
     return validated.data;
   } catch (err) {
-    console.error("Gemini API call failed during resume parsing:", err);
+    console.error("LLM API call failed during resume parsing:", err);
     return heuristicParse(resumeText);
   }
 }

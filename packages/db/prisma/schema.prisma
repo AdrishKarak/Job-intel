@@ -74,6 +74,14 @@ enum ReportType {
   WEEKLY
 }
 
+enum LlmProvider {
+  GEMINI
+  GROQ
+  OPENAI
+  ANTHROPIC
+  OPENROUTER
+}
+
 // ────────────────────────────────────────────────────────────
 // USER + PROFILE
 // ────────────────────────────────────────────────────────────
@@ -92,6 +100,7 @@ model User {
   reports       Report[]
   skillGapRecs  SkillGapRecommendation[]
   statusHistory ApplicationStatusHistory[]
+  apiKeys       UserApiKey?
 
   @@map("users")
 }
@@ -296,4 +305,29 @@ model Report {
 
   @@index([userId, generatedAt])
   @@map("reports")
+}
+
+// ────────────────────────────────────────────────────────────
+// USER BYOK LLM API KEYS (encrypted at rest with AES-256-GCM)
+// ────────────────────────────────────────────────────────────
+
+model UserApiKey {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  primaryProvider  LlmProvider?
+  primaryApiKeyEnc String?      @db.Text
+  primaryKeyHint   String?
+  primaryModel     String?
+
+  backupProvider  LlmProvider?
+  backupApiKeyEnc String?      @db.Text
+  backupKeyHint   String?
+  backupModel     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("user_api_keys")
 }
