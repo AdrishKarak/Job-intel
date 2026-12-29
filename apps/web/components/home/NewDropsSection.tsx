@@ -95,11 +95,7 @@ export function NewDropsSection() {
         transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
         className="flex flex-col sm:flex-row sm:items-end justify-between gap-4"
       >
-        <div className="space-y-2">
-          <span className="inline-flex items-center gap-1.5 font-space-mono text-[12px] font-bold uppercase tracking-wider text-[#09090B]/70">
-            <span className="w-2 h-2 rounded-full bg-[#09090B]" />
-            LIVE FROM YOUR DATABASE
-          </span>
+        <div>
           <h2 className="font-dela text-[2rem] sm:text-[2.4rem] md:text-[3.6rem] leading-[0.9] text-[#09090B] glitch-hover">
             NEW DROPS
           </h2>

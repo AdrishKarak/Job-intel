@@ -43,10 +43,7 @@ export function HowItWorksSection() {
         transition={{ duration: 0.5, ease: [0.23, 1, 0.32, 1] }}
         className="flex flex-col md:flex-row md:items-end justify-between gap-4"
       >
-        <div className="space-y-3">
-          <span className="inline-block px-3 py-1 rounded-full bg-[#09090B] text-[#D2E823] font-space-mono text-[12px] font-bold uppercase">
-            3 SIMPLE STEPS
-          </span>
+        <div>
           <h2 className="font-dela text-[1.75rem] sm:text-[2.2rem] md:text-[3.4rem] leading-[0.95] text-[#09090B] glitch-hover">
             HOW JOBINTEL WORKS
           </h2>
