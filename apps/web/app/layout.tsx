@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Space_Grotesk, Dela_Gothic_One, Space_Mono } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
+import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import { TRPCProvider } from "@/lib/trpc/Provider";
 import "./globals.css";
 
@@ -56,6 +58,8 @@ export default function RootLayout({
       >
         <body className="min-h-screen bg-[#F8F4E8] text-[#09090B] antialiased font-sans selection:bg-[#D2E823] selection:text-[#09090B]">
           <TRPCProvider>{children}</TRPCProvider>
+          <Analytics />
+          <SpeedInsights />
         </body>
       </html>
     </ClerkProvider>
