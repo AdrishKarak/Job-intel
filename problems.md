@@ -505,5 +505,78 @@ Cold starts on `/api/inngest` and `/api/trpc` eagerly initialized heavy librarie
 | Max attempts per sync run | `5` (1 + 4 retries) | `1` (`retries: 0` on orchestrator) | **-80% attempts/run** |
 | Sync invocations / day | `~20/day` (all timing out) | `2/day` (1 orchestrator + 1 worker) | **~90% fewer** |
 | `/api/inngest` timeout rate | `76.9%` (at 300s default) | `~0%` (capped at `60s`, `42s` soft guard) | **~100% eliminated** |
-| Jobs scored per sync | All DB jobs (unbounded) | Only `matchScore: null` (`max 25`) | **~90–98% fewer AI calls** |
+| Jobs scored per sync | All DB jobs (unbounded) | Only `matchScore: null` (`max 20` per cron run) | **~90–98% fewer AI calls** |
 | Estimated Active CPU / month | `~191 min/month` (~80% of 4h quota) | `~5–15 min/month` (**~2–6% of 4h quota**) | **>90% reduction** |
+
+---
+
+## 8. Post-Optimization Fixes, Retention, Observability, BYOK & API Latency (Dec 24–29, 2026)
+
+### 8.1 Zero Jobs Found Automatically After Dec 18 Optimization
+
+#### Symptoms:
+1. For ~3 days after the CPU optimization push, daily reports arrived with `newJobs: 0`.
+2. Even after fixing Firecrawl & company rotation, automatic cron runs on Dec 24 (`12:00:29Z`, `18:00:31Z`) discovered **0 jobs**, whereas clicking **Search Jobs** manually (`20:20:25Z`) immediately discovered **20 new jobs** (`93 → 113`).
+
+#### Root Causes:
+1. **Firecrawl v1 deprecated + typoed env var**: `https://api.firecrawl.dev/v1/scrape` returned `HTTP 410 ENDPOINT_REMOVED`. Additionally, `FIRECRAWL_API_KEY2` was exhausted (`402`), `SCRAPEDO_API_KEY` was exhausted (`401`), and the new healthy key was saved locally under a typo (`FIRECRWAL_API_KEY3`).
+2. **Unbalanced company rotation**: Because 165 of 200 companies are `CUSTOM_FIRECRAWL` and only 35 are native ATS, oldest-first ordering starved fast native ATS boards (`Greenhouse`, `Lever`, `Ashby`, `Workday`, `SmartRecruiters`, `Workable`).
+3. **Inngest Cloud not re-synced + `step.sendEvent` void**: Inngest Cloud stayed on the old `0 */6 * * *` schedule and did **not** have the newly added `sync-user-jobs-worker` registered. `periodic-job-sync` emitted `job-intel/sync.user` events into a void, finding 0 jobs until manually clicked.
+
+#### Solutions:
+1. **Firecrawl v2 + KEY3 failover** (`9bf29f9`): Migrated `crawlerPool.ts` to `/v2/scrape`, added `FIRECRAWL_API_KEY3` / `FIRECRAWL_API_KEY_3` (fixed typo in local `.env`), rotated on `401`/`402`/`403`/`429`, reset round-robin index in `resetCooldowns()`.
+2. **Balanced company rotation** (`9bf29f9`): Added `selectBalancedCompanies({ maxNative: 18, maxCrawl: 4 })`, separated `skipRotation` from `companyIds`, and raised `maxExternalCalls` to `32`.
+3. **Direct per-user steps with `checkpointing: false`** (`7e5ba5f`): Moved `discover-ats-${userId}` and `score-jobs-${userId}` directly back into `periodic-job-sync` with `checkpointing: false` (verified via `InngestFunction.shouldAsyncCheckpoint` in `inngest@4.26.2`), so every step gets a fresh `60s` request budget and works without relying on a separate worker registration.
+4. **Verified live outcome (Dec 25–28)**: Automatic cron began running **once daily at `17:00 UTC`** and discovering jobs every day (`Dec 25: 127`, `Dec 26: 80`, `Dec 27: 68`, `Dec 28: 100`), with daily reports firing cleanly at `19:00 UTC`.
+
+---
+
+### 8.2 Job Retention Shortened to 15 Days & Database Cleanup
+
+#### Changes (`0dfe2cd` + live cleanup Dec 29):
+- Reduced `JOB_RETENTION_DAYS` from `30` → **`15`** across `discovery.ts`, `sync-jobs.ts`, `jobsRouter.ts` (`cleanupExpired` deletes `status: "DISCOVERED"` where `expiresAt <= now` OR `discoveredAt <= 15d ago`), `inngest/functions.ts` (auto-purge in `load-sync-plan`), and UI labels (`Cleanup (15d)`).
+- Purged **1,398** stale `DISCOVERED` jobs on Dec 24.
+- On Dec 29, removed the inactive/duplicate second DB user (`ritamhazra7443@gmail.com`: 350 jobs, 55 reports, 350 status-history rows cascaded), plus **5** expired jobs and **41** old reports (>15 days) for the remaining user (`Adrish Karak`), leaving **1 user**, **99 current jobs**, **15 recent reports**, **200 companies**, and **90 skills**. This also roughly halves daily cron CPU usage.
+
+---
+
+### 8.3 Vercel Analytics & Speed Insights (`d0db27a`)
+
+- Installed `@vercel/analytics` (`^2.0.1`) and `@vercel/speed-insights` (`^2.1.1`) in `apps/web` via `pnpm`.
+- Mounted `<Analytics />` (`@vercel/analytics/next`) and `<SpeedInsights />` (`@vercel/speed-insights/next`) in `apps/web/app/layout.tsx`.
+- Excluded **`_vercel`** in `apps/web/middleware.ts` matcher so Clerk Edge middleware does not intercept or waste Edge CPU on `/_vercel/insights/*` and `/_vercel/speed-insights/*` beacons (including on `/sign-in`).
+
+---
+
+### 8.4 Multi-Provider BYOK (Bring Your Own Key)
+
+#### Goal:
+Allow users to store their own **Main** and optional **Backup** LLM API keys on `/profile` supporting **Google Gemini, Groq, OpenAI, Claude (Anthropic), and OpenRouter**, with strict isolation (if a user configures any key, platform env keys are completely disabled for that user).
+
+#### Implementation:
+- **Database (`schema.prisma`)**: Added `LlmProvider` enum and separate `UserApiKey` table (`user_api_keys`, `onDelete: Cascade`) storing encrypted keys, masked hints, and optional model overrides. Pushed to Neon Postgres.
+- **Encryption (`apps/web/server/crypto.ts`)**: AES-256-GCM with random 12-byte IV (`v1:<iv>:<authTag>:<ciphertext>`) using `BYOK_ENCRYPTION_KEY` (32-byte server env var, generated into local `apps/web/.env` and documented in `.env.example`).
+- **Multi-Provider Client (`packages/ai-clients/src/providers.ts`)**: Unified `fetch`-based calls with `AbortSignal.timeout` for OpenAI, Anthropic, Groq, and OpenRouter plus `@google/generative-ai` for Gemini; strict Primary → Backup failover with zero platform fallback. Added `overrideKeys` / `skipPlatformFallback` to `gemini.ts`, `groq.ts`, and `embeddings.ts`.
+- **Server & UI Integration**:
+  - `userApiKeys.ts`: decrypts keys in server memory only (never passed through Inngest step payloads); keeps `hasUserKeys: true` even on decrypt failure so platform keys are never touched.
+  - Wired into `matching.ts` (uses deterministic embeddings when user brought non-Gemini keys) and `resumeParser.ts` / `profileRouter.ts`.
+  - Added `apiKeysRouter.ts` (`get`, `save`, `test`, `remove`) and `ApiKeysSection.tsx` on `apps/web/app/profile/page.tsx`.
+
+---
+
+### 8.5 Dashboard, CRM & Database Latency Optimization
+
+#### Measured Bottlenecks (Live Neon Postgres `ap-southeast-1` + Vercel `sin1`):
+- Region alignment was already good (`x-vercel-id: bom1::sin1::...`, warm `SELECT count(*)` = **`3 ms`** inside the function).
+- **Neon scale-to-zero cold start**: `2,679 ms` when idle vs `3 ms` warm.
+- **Sequential Prisma round-trips**: Nested `select`/`include` generated **2–4 sequential SQL queries** per call (`rawJobs` 99 rows = **`800 ms`**, `statusHistory` = **`530 ms`**, `topMatches` = **`336 ms`**).
+- **Duplicate dashboard reads**: `dashboard.getSummary` fetched all jobs, yet `dashboard.getTopMatches` queried `jobs` again for page 1 and `statusHistory` re-joined `jobs` + `companies`.
+- **Sequential status writes**: `jobs.updateStatus` executed 3 sequential DB queries without optimistic UI.
+
+#### Low-Risk Solutions Applied:
+1. **Pinned `preferredRegion = "sin1"`** on `apps/web/app/api/trpc/[trpc]/route.ts` (`runtime = "nodejs"`) and `apps/web/app/api/health-db/route.ts` so routes stay co-located with Neon.
+2. **Single SQL `LEFT JOIN` in `dashboard.getSummary`** (`apps/web/server/trpc/dashboardRouter.ts`): Collapsed 4 sequential queries into 1 parameterized `prisma.$queryRaw` query (benchmarked **`800 ms → 424 ms`**, **1.9× faster**), while keeping a `findMany` fallback for unit-test mocks without `$queryRaw`.
+3. **Eliminated duplicate dashboard queries**: Resolved `statusHistory` titles/companies from the `rawJobs` map in memory, bundled page 1 of `topMatches` in `getSummary`, and set `enabled: matchesPage > 1` on `getTopMatches` in `dashboard/page.tsx`.
+4. **Atomic CRM status writes & optimistic UI**: Wrapped `job.update` + `applicationStatusHistory.create` in `ctx.prisma.$transaction([...])` (`jobsRouter.ts`) and added optimistic updates with rollback on error in `JobDetailPanel.tsx`.
+5. **Nav-hover prefetching (`HomeHeader.tsx`)**: Prefetches `/dashboard`, `/jobs`, and `/profile` tRPC queries on link hover/focus when signed in (deduped by `TRPCProvider`'s `staleTime: 60s`).
+6. *(Intentionally skipped)* Prisma's preview `relationJoins` flag (still preview in `5.22.0`) and `pg_trgm` GIN indexes (unnecessary at ~100 live rows; revisit if job counts reach thousands).
