@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@repo/db";
 
 export const dynamic = "force-dynamic";
+export const preferredRegion = "sin1"; // Co-locate with Neon Postgres (ap-southeast-1)
 
 export async function GET() {
   const startTime = Date.now();

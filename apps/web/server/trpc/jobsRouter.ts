@@ -351,6 +351,7 @@ export const jobsRouter = router({
           id: input.jobId,
           userId: ctx.userId,
         },
+        select: { id: true },
       });
 
       if (!existing) {
@@ -360,22 +361,21 @@ export const jobsRouter = router({
         });
       }
 
-      const updated = await ctx.prisma.job.update({
-        where: { id: input.jobId },
-        data: {
-          status: input.status,
-        },
-      });
-
-      // Append to status history
-      await ctx.prisma.applicationStatusHistory.create({
-        data: {
-          userId: ctx.userId,
-          jobId: input.jobId,
-          status: input.status,
-          note: input.note,
-        },
-      });
+      // Run status update + history insert atomically in a single transaction round-trip
+      const [updated] = await ctx.prisma.$transaction([
+        ctx.prisma.job.update({
+          where: { id: input.jobId },
+          data: { status: input.status },
+        }),
+        ctx.prisma.applicationStatusHistory.create({
+          data: {
+            userId: ctx.userId,
+            jobId: input.jobId,
+            status: input.status,
+            note: input.note,
+          },
+        }),
+      ]);
 
       return updated;
     }),

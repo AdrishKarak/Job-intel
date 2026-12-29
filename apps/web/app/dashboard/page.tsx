@@ -37,18 +37,23 @@ export default function DashboardPage() {
 
   const { data, isLoading, refetch, isRefetching } = trpc.dashboard.getSummary.useQuery();
   const {
-    data: topMatchesData,
-    isLoading: isMatchesLoading,
-    isFetching: isMatchesFetching,
+    data: pagedTopMatchesData,
+    isLoading: isPagedMatchesLoading,
+    isFetching: isPagedMatchesFetching,
   } = trpc.dashboard.getTopMatches.useQuery(
     {
       page: matchesPage,
       limit: 5,
     },
     {
+      enabled: matchesPage > 1, // Page 1 is bundled in getSummary to eliminate redundant DB query
       placeholderData: (previousData) => previousData,
     }
   );
+
+  const topMatchesData = matchesPage === 1 ? data?.topMatches : pagedTopMatchesData;
+  const isMatchesLoading = matchesPage === 1 ? isLoading : isPagedMatchesLoading;
+  const isMatchesFetching = matchesPage === 1 ? isRefetching : isPagedMatchesFetching;
 
   const stats = data?.stats;
   const scoreDist = data?.scoreDistribution;

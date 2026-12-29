@@ -74,6 +74,9 @@ describe("jobsRouter Integration & Per-User Isolation", () => {
         return historyItem;
       }),
     },
+    $transaction: vi.fn(async (ops: any) =>
+      Array.isArray(ops) ? Promise.all(ops) : ops(mockPrisma)
+    ),
   };
 
   const mockCtx: Context = {

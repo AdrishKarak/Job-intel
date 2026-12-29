@@ -3,6 +3,9 @@ import { appRouter } from "@/server/trpc/root";
 import { createTRPCContext } from "@/server/trpc/context";
 import { logger } from "@/server/logger";
 
+export const runtime = "nodejs";
+export const preferredRegion = "sin1"; // Co-locate with Neon Postgres (ap-southeast-1)
+
 function safeErrorDetails(error: { code?: string; cause?: unknown }) {
   const cause = error.cause;
   const causeRecord =

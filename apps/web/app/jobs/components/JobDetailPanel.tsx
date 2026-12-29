@@ -40,6 +40,7 @@ export function JobDetailPanel({
   onClose,
   onStatusUpdated,
 }: JobDetailPanelProps) {
+  const utils = trpc.useUtils();
   const { data: job, isLoading, refetch } = trpc.jobs.getById.useQuery({ jobId });
   const [selectedStatus, setSelectedStatus] = useState<ApplicationStatus | null>(null);
   const [note, setNote] = useState("");
@@ -58,9 +59,29 @@ export function JobDetailPanel({
   }, [onClose]);
 
   const updateStatusMutation = trpc.jobs.updateStatus.useMutation({
+    onMutate: async (variables) => {
+      const previousStatus = selectedStatus ?? job?.status ?? null;
+      await utils.jobs.getById.cancel({ jobId });
+      const previousJob = utils.jobs.getById.getData({ jobId });
+      if (previousJob) {
+        utils.jobs.getById.setData({ jobId }, {
+          ...previousJob,
+          status: variables.status,
+        });
+      }
+      setSelectedStatus(variables.status);
+      return { previousStatus, previousJob };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previousJob) {
+        utils.jobs.getById.setData({ jobId }, context.previousJob);
+      }
+      setSelectedStatus(context?.previousStatus ?? null);
+    },
     onSuccess: () => {
       onStatusUpdated?.();
       setNote("");
+      utils.dashboard.getSummary.invalidate();
     },
   });
 

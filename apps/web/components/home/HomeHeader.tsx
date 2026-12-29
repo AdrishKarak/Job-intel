@@ -7,6 +7,7 @@ import { useAuth, UserButton } from "@clerk/nextjs";
 import { motion, AnimatePresence, useScroll, useSpring } from "framer-motion";
 import { ArrowUpRight, Menu, X } from "lucide-react";
 import { AcidLogo } from "./AcidLogo";
+import { trpc } from "@/lib/trpc/client";
 
 const NAV_LINKS = [
   { label: "Features", href: "/#bento-grid" },
@@ -21,7 +22,25 @@ export function HomeHeader() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
   const { isSignedIn } = useAuth();
+  const utils = trpc.useUtils();
   const { scrollYProgress } = useScroll();
+
+  const prefetchRouteData = (href: string) => {
+    if (!isSignedIn) return;
+    if (href === "/dashboard") {
+      void utils.dashboard.getSummary.prefetch();
+    } else if (href === "/jobs") {
+      void utils.jobs.list.prefetch({
+        filters: { onlyMatching: true },
+        page: 1,
+        limit: 20,
+        sort: "newest",
+      });
+    } else if (href === "/profile") {
+      void utils.profile.get.prefetch();
+      void utils.apiKeys.get.prefetch();
+    }
+  };
   const scaleX = useSpring(scrollYProgress, {
     stiffness: 220,
     damping: 30,
@@ -80,6 +99,8 @@ export function HomeHeader() {
                 <Link
                   key={item.label}
                   href={item.href}
+                  onMouseEnter={() => prefetchRouteData(item.href)}
+                  onFocus={() => prefetchRouteData(item.href)}
                   className={`font-space font-bold text-[15px] px-2.5 py-1 rounded-[8px] transition-colors ${
                     isActive
                       ? "bg-[#09090B] text-[#D2E823]"
