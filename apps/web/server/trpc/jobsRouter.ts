@@ -293,6 +293,7 @@ export const jobsRouter = router({
             source: true,
             status: true,
             matchScore: true,
+            discoveredAt: true,
             company: {
               select: { name: true },
             },

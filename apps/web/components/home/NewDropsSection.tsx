@@ -3,76 +3,78 @@
 import React, { useRef } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, ArrowUpRight, MapPin } from "lucide-react";
+import { useAuth } from "@clerk/nextjs";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  MapPin,
+  Sparkles,
+  Loader2,
+  Radar,
+} from "lucide-react";
+import { trpc } from "@/lib/trpc/client";
 
-interface JobDrop {
-  id: string;
-  role: string;
-  company: string;
-  location: string;
-  salary: string;
-  match: string;
-  tag: string;
-  accentBg: string;
-  soldOut?: boolean;
+function formatSalary(min?: number | null, max?: number | null): string {
+  if (min && max) {
+    return `${min.toLocaleString()} – ${max.toLocaleString()}`;
+  }
+  if (min) return `${min.toLocaleString()}+`;
+  if (max) return `Up to ${max.toLocaleString()}`;
+  return "Not listed";
 }
 
-const JOB_DROPS: JobDrop[] = [
-  {
-    id: "drop-1",
-    role: "Senior Product Engineer",
-    company: "Vercel",
-    location: "Remote · Global",
-    salary: "$185k – $220k",
-    match: "96% MATCH",
-    tag: "HOT DROP",
-    accentBg: "bg-[#D2E823]",
-  },
-  {
-    id: "drop-2",
-    role: "AI Systems Engineer",
-    company: "Anthropic",
-    location: "San Francisco / Hybrid",
-    salary: "$210k – $275k",
-    match: "92% MATCH",
-    tag: "NEW TODAY",
-    accentBg: "bg-[#F8F4E8]",
-  },
-  {
-    id: "drop-3",
-    role: "Staff Full-Stack Engineer",
-    company: "Razorpay",
-    location: "Bengaluru · Hybrid",
-    salary: "₹52L – ₹70L",
-    match: "91% MATCH",
-    tag: "VERIFIED",
-    accentBg: "bg-[#D2E823]",
-  },
-  {
-    id: "drop-4",
-    role: "Design Systems Lead",
-    company: "Figma",
-    location: "Remote · US/EU",
-    salary: "$190k – $235k",
-    match: "84% MATCH",
-    tag: "CLOSED",
-    accentBg: "bg-[#F8F4E8]",
-    soldOut: true,
-  },
-  {
-    id: "drop-5",
-    role: "Founding Backend Engineer",
-    company: "Linear",
-    location: "Remote · Worldwide",
-    salary: "$175k – $215k",
-    match: "89% MATCH",
-    tag: "DIRECT ATS",
-    accentBg: "bg-[#D2E823]",
-  },
-];
+function formatRelativeTime(value: Date | string): string {
+  const date = value instanceof Date ? value : new Date(value);
+  const diffMs = Date.now() - date.getTime();
+  if (Number.isNaN(diffMs) || diffMs < 0) return "JUST NOW";
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 60) return mins <= 1 ? "JUST NOW" : `${mins}M AGO`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}H AGO`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "1D AGO" : `${days}D AGO`;
+}
+
+function formatSourceTag(source: string): string {
+  switch (source) {
+    case "GREENHOUSE":
+      return "GREENHOUSE";
+    case "LEVER":
+      return "LEVER";
+    case "ASHBY":
+      return "ASHBY";
+    case "WORKDAY":
+      return "WORKDAY";
+    case "SMARTRECRUITERS":
+      return "SMARTRECRUITERS";
+    case "WORKABLE":
+      return "WORKABLE";
+    case "FIRECRAWL":
+      return "CAREER PAGE";
+    default:
+      return "DIRECT ATS";
+  }
+}
 
 export function NewDropsSection() {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const { isLoaded, isSignedIn } = useAuth();
+
+  const { data, isLoading } = trpc.jobs.list.useQuery(
+    {
+      filters: { onlyMatching: false },
+      page: 1,
+      limit: 8,
+      sort: "newest",
+    },
+    {
+      enabled: Boolean(isLoaded && isSignedIn),
+      staleTime: 2 * 60 * 1000,
+    }
+  );
+
+  const jobs = data?.jobs ?? [];
 
   const scrollByAmount = (direction: "left" | "right") => {
     if (!scrollRef.current) return;
@@ -94,8 +96,9 @@ export function NewDropsSection() {
         className="flex flex-col sm:flex-row sm:items-end justify-between gap-4"
       >
         <div className="space-y-2">
-          <span className="font-space-mono text-[12px] font-bold uppercase tracking-wider text-[#09090B]/70">
-            CURATED DAILY OPPORTUNITIES
+          <span className="inline-flex items-center gap-1.5 font-space-mono text-[12px] font-bold uppercase tracking-wider text-[#09090B]/70">
+            <span className="w-2 h-2 rounded-full bg-[#09090B]" />
+            LIVE FROM YOUR DATABASE
           </span>
           <h2 className="font-dela text-[2rem] sm:text-[2.4rem] md:text-[3.6rem] leading-[0.9] text-[#09090B] glitch-hover">
             NEW DROPS
@@ -103,6 +106,13 @@ export function NewDropsSection() {
         </div>
 
         <div className="flex items-center gap-3">
+          <Link
+            href="/jobs"
+            className="btn-nav-sm px-3.5 py-2.5 text-[12px] bg-[#D2E823] whitespace-nowrap"
+          >
+            <span>All Jobs{data?.total ? ` (${data.total})` : ""}</span>
+            <ArrowUpRight className="w-4 h-4" />
+          </Link>
           <button
             type="button"
             onClick={() => scrollByAmount("left")}
@@ -122,85 +132,133 @@ export function NewDropsSection() {
         </div>
       </motion.div>
 
-      {/* Horizontal Scrolling Container (320px cards, 2px borders, 8px hard shadows) */}
-      <div
-        ref={scrollRef}
-        className="flex gap-6 overflow-x-auto no-scrollbar pb-4 pt-2"
-      >
-        {JOB_DROPS.map((drop, idx) => (
-          <motion.article
-            key={drop.id}
-            initial={{ opacity: 0, y: 28 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.15 }}
-            transition={{
-              duration: 0.45,
-              delay: idx * 0.06,
-              ease: [0.23, 1, 0.32, 1],
-            }}
-            whileHover={drop.soldOut ? undefined : { y: -4 }}
-            className="shrink-0 w-[280px] sm:w-[320px] rounded-[20px] bg-[#F8F4E8] border-2 border-[#09090B] shadow-[8px_8px_0px_0px_#09090B] p-4 flex flex-col justify-between gap-4"
+      {/* Loading State */}
+      {isLoading && (
+        <div className="flex items-center justify-center gap-3 py-16 px-6 rounded-[20px] bg-[#F8F4E8] border-2 border-[#09090B] shadow-[8px_8px_0px_0px_#09090B] font-space-mono text-xs font-bold uppercase text-[#09090B]">
+          <Loader2 className="w-5 h-5 animate-spin" />
+          <span>Loading your latest discovered jobs...</span>
+        </div>
+      )}
+
+      {/* Empty State */}
+      {!isLoading && jobs.length === 0 && (
+        <div className="p-8 sm:p-10 rounded-[20px] bg-[#F8F4E8] border-2 border-[#09090B] shadow-[8px_8px_0px_0px_#09090B] flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+          <div className="space-y-2 max-w-xl">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#D2E823] border-2 border-[#09090B] font-space-mono text-[11px] font-bold uppercase">
+              <Radar className="w-3.5 h-3.5" />
+              Ready To Hunt
+            </span>
+            <h3 className="font-dela text-[1.4rem] sm:text-[1.7rem] text-[#09090B]">
+              NO JOBS DISCOVERED YET
+            </h3>
+            <p className="font-space text-[15px] text-[#09090B]/75">
+              Set your target roles and skills in your Profile, then run your first job sync to fill this feed with real openings.
+            </p>
+          </div>
+          <Link
+            href="/profile"
+            className="btn-acid px-6 py-3.5 text-[14px] whitespace-nowrap shrink-0 self-start sm:self-center"
           >
-            {/* Square Image / Visual Container */}
-            <div
-              className={`relative w-full aspect-square rounded-[14px] border-2 border-[#09090B] overflow-hidden p-5 flex flex-col justify-between ${
-                drop.accentBg
-              } ${drop.soldOut ? "grayscale opacity-60" : ""}`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="px-2.5 py-1 rounded-full bg-[#09090B] text-[#D2E823] font-space-mono text-[11px] font-bold">
-                  {drop.soldOut ? "SOLD OUT" : drop.match}
-                </span>
-                <span className="px-2.5 py-1 rounded-full bg-[#F8F4E8] border-2 border-[#09090B] font-space-mono text-[10px] font-bold text-[#09090B]">
-                  {drop.tag}
-                </span>
-              </div>
+            <span>Open Profile</span>
+            <ArrowUpRight className="w-4 h-4" />
+          </Link>
+        </div>
+      )}
 
-              <div className="space-y-1.5">
-                <span className="font-space-mono text-[12px] font-bold uppercase text-[#09090B]/70">
-                  {drop.company}
-                </span>
-                <h3 className="font-dela text-[1.35rem] leading-[1.05] text-[#09090B]">
-                  {drop.role}
-                </h3>
-              </div>
+      {/* Real Jobs Horizontal Scrolling Container */}
+      {!isLoading && jobs.length > 0 && (
+        <div
+          ref={scrollRef}
+          className="flex gap-6 overflow-x-auto no-scrollbar pb-4 pt-2"
+        >
+          {jobs.map((job, idx) => {
+            const accentBg = idx % 2 === 0 ? "bg-[#D2E823]" : "bg-[#F8F4E8]";
+            const hasScore =
+              job.matchScore !== null && job.matchScore !== undefined;
+            const matchBadge = hasScore
+              ? `${Math.round(job.matchScore as number)}% MATCH`
+              : "NEW";
+            const salaryLabel = formatSalary(job.salaryMin, job.salaryMax);
+            const discoveredAgo = formatRelativeTime(job.discoveredAt);
+            const locationLabel =
+              job.location || (job.remote ? "Remote" : "Location unlisted");
 
-              <div className="flex items-center justify-between pt-3 border-t-2 border-[#09090B]/20 font-space-mono text-[11px] font-bold text-[#09090B]">
-                <span className="flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5" />
-                  {drop.location}
-                </span>
-              </div>
-            </div>
-
-            {/* Card Footer */}
-            <div className="flex items-center justify-between px-1">
-              <div>
-                <div className="font-space-mono text-[10px] uppercase text-[#09090B]/65 font-bold">
-                  COMPENSATION
-                </div>
-                <div className="font-space font-bold text-[15px] text-[#09090B]">
-                  {drop.salary}
-                </div>
-              </div>
-
-              {drop.soldOut ? (
-                <span className="px-3.5 py-2 rounded-[10px] border-2 border-[#09090B]/40 font-space-mono text-[12px] font-bold text-[#09090B]/50 cursor-not-allowed">
-                  FILLED
-                </span>
-              ) : (
-                <Link
-                  href="/jobs"
-                  className="btn-nav-sm px-3.5 py-2 text-[13px] bg-[#D2E823]"
+            return (
+              <motion.article
+                key={job.id}
+                initial={{ opacity: 0, y: 28 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.15 }}
+                transition={{
+                  duration: 0.45,
+                  delay: Math.min(idx, 5) * 0.05,
+                  ease: [0.23, 1, 0.32, 1],
+                }}
+                whileHover={{ y: -4 }}
+                className="shrink-0 w-[280px] sm:w-[320px] rounded-[20px] bg-[#F8F4E8] border-2 border-[#09090B] shadow-[8px_8px_0px_0px_#09090B] p-4 flex flex-col justify-between gap-4"
+              >
+                {/* Square Visual Card */}
+                <div
+                  className={`relative w-full aspect-square rounded-[14px] border-2 border-[#09090B] overflow-hidden p-5 flex flex-col justify-between ${accentBg}`}
                 >
-                  <span>View Role</span>
-                  <ArrowUpRight className="w-4 h-4" />
-                </Link>
-              )}
-            </div>
-          </motion.article>
-        ))}
-      </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#09090B] text-[#D2E823] font-space-mono text-[10px] font-bold whitespace-nowrap">
+                      {hasScore && <Sparkles className="w-3 h-3" />}
+                      {matchBadge}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-[#F8F4E8] border-2 border-[#09090B] font-space-mono text-[10px] font-bold text-[#09090B] truncate">
+                      {formatSourceTag(job.source)}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5 min-w-0">
+                    <span className="block font-space-mono text-[12px] font-bold uppercase text-[#09090B]/70 truncate">
+                      {job.company.name}
+                    </span>
+                    <h3 className="font-dela text-[1.2rem] leading-[1.08] text-[#09090B] line-clamp-3">
+                      {job.title}
+                    </h3>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-3 border-t-2 border-[#09090B]/20 font-space-mono text-[11px] font-bold text-[#09090B]">
+                    <span className="flex items-center gap-1 min-w-0 truncate">
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{locationLabel}</span>
+                    </span>
+                    <span className="shrink-0 text-[10px] text-[#09090B]/70">
+                      {discoveredAgo}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Card Footer */}
+                <div className="flex items-center justify-between gap-3 px-1">
+                  <div className="min-w-0">
+                    <div className="font-space-mono text-[10px] uppercase text-[#09090B]/65 font-bold">
+                      {salaryLabel === "Not listed" ? "STATUS" : "COMPENSATION"}
+                    </div>
+                    <div className="font-space font-bold text-[14px] text-[#09090B] truncate">
+                      {salaryLabel === "Not listed"
+                        ? job.status.replace(/_/g, " ")
+                        : salaryLabel}
+                    </div>
+                  </div>
+
+                  <a
+                    href={job.applicationUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-nav-sm px-3.5 py-2 text-[13px] bg-[#D2E823] shrink-0"
+                  >
+                    <span>Apply</span>
+                    <ArrowUpRight className="w-4 h-4" />
+                  </a>
+                </div>
+              </motion.article>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }
